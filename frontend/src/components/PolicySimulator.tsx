@@ -278,13 +278,13 @@ export default function PolicySimulator() {
                       }}
                     >
                       <span className="opacity-75 text-[10px]">SIMULATED</span>
-                      <span>{result.status}</span>
+                      <span data-testid="sim-status">{result.status}</span>
                     </span>
                     <div>
-                      <div className="text-sm font-bold text-gray-900">
+                      <div data-testid="sim-banner" className="text-sm font-bold text-gray-900">
                         {result.status === 'APPROVED' ? 'Simulation: Would Be Approved (Nothing Executed)' : result.status === 'BLOCKED' ? 'Simulation: Would Be Blocked' : 'Simulation: Would Be Flagged'}
                       </div>
-                      <div className="text-xs text-gray-600 mt-0.5">{result.reason}</div>
+                      <div data-testid="sim-reason" className="text-xs text-gray-600 mt-0.5">{result.reason}</div>
                     </div>
                   </div>
 

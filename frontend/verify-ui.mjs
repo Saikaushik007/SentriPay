@@ -7,6 +7,7 @@ const SCREENSHOT_DIR = path.resolve('..', 'docs', 'ui-polish-2');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
 const ROUTES = [
+  { name: 'landing', path: '/' },
   { name: 'dashboard', path: '/dashboard' },
   { name: 'transactions', path: '/transactions' },
   { name: 'approvals', path: '/approvals' },
@@ -165,12 +166,12 @@ await page.locator('input[type="number"]').first().fill(originalLimit || '1000')
 await page.getByRole('button', { name: /Save Changes/i }).first().click();
 await page.waitForTimeout(500);
 
-// Simulator: approved case ($45) & blocked case ($1500)
+// Simulator: approved case ($45), denylist blocked case (DarkWeb Compute, $150), and amount limit case ($9999)
 // PolicySimulator is embedded in /policies - button text is "Test Policy"
-let simApproved = false;
-let simBlocked = false;
 let simApprovedDetail = null;
-let simBlockedDetail = null;
+let simDenylistDetail = null;
+let simLimitBlockedDetail = null;
+
 // Reload policies page fresh
 await page.goto(`${BASE_URL}/policies`, { waitUntil: 'networkidle' });
 await page.waitForTimeout(500);
@@ -178,40 +179,96 @@ const simBtn = page.getByRole('button', { name: /Test Policy/i }).first();
 const simAmountInput = page.locator('input[type="number"][min="0.01"]').first();
 const simMerchantInput = page.locator('input[placeholder*="AWS Compute"]').first();
 if (await simBtn.isVisible().catch(() => false)) {
-  // Test approved case: small amount, known good merchant
+  // Case 1: Approved case (AWS Compute, $45)
   if (await simMerchantInput.isVisible().catch(() => false)) {
     await simMerchantInput.fill('AWS Compute');
   }
   await simAmountInput.fill('45');
-  await simBtn.click();
-  await page.waitForTimeout(1000);
-  const approvedText = await page.getByText(/Would Be Approved|Nothing Executed/i).first().isVisible().catch(() => false);
-  const approvedStatus = await page.getByText(/APPROVED/i).first().isVisible().catch(() => false);
-  simApproved = approvedText || approvedStatus;
+  await Promise.all([
+    page.waitForResponse(res => res.url().includes('/api/simulate') && res.status() === 200),
+    simBtn.click(),
+  ]);
+  await page.waitForTimeout(300);
+  const appStatus = (await page.locator('[data-testid="sim-status"]').textContent().catch(() => null)) ||
+                    (await page.locator('span:has-text("SIMULATED") + span').textContent().catch(() => null));
+  const appBanner = await page.locator('[data-testid="sim-banner"]').textContent().catch(() => null);
+  const appReason = await page.locator('[data-testid="sim-reason"]').textContent().catch(() => null);
   simApprovedDetail = {
-    banner: await page.getByText(/Would Be Approved/i).first().textContent().catch(() => null),
-    rulesPassed: await page.getByText(/of \d+ rules passed/i).first().textContent().catch(() => null),
+    status: appStatus?.trim() || null,
+    banner: appBanner?.trim() || null,
+    reason: appReason?.trim() || null,
   };
 
-  // Test blocked case: amount over per-tx limit
+  // Case 2: Blocked by Denylist (DarkWeb Compute, $150)
+  if (await simMerchantInput.isVisible().catch(() => false)) {
+    await simMerchantInput.fill('DarkWeb Compute');
+  }
+  await simAmountInput.fill('150');
+  await Promise.all([
+    page.waitForResponse(res => res.url().includes('/api/simulate') && res.status() === 200),
+    simBtn.click(),
+  ]);
+  await page.waitForTimeout(300);
+  const denyStatus = (await page.locator('[data-testid="sim-status"]').textContent().catch(() => null)) ||
+                     (await page.locator('span:has-text("SIMULATED") + span').textContent().catch(() => null));
+  const denyBanner = await page.locator('[data-testid="sim-banner"]').textContent().catch(() => null);
+  const denyReason = await page.locator('[data-testid="sim-reason"]').textContent().catch(() => null);
+  simDenylistDetail = {
+    status: denyStatus?.trim() || null,
+    banner: denyBanner?.trim() || null,
+    reason: denyReason?.trim() || null,
+  };
+
+  // Case 3: Blocked by per-tx limit ($9999)
+  if (await simMerchantInput.isVisible().catch(() => false)) {
+    await simMerchantInput.fill('AWS Compute');
+  }
   await simAmountInput.fill('9999');
-  await simBtn.click();
-  await page.waitForTimeout(1000);
-  const blockedText = await page.getByText(/Would Be Blocked/i).first().isVisible().catch(() => false);
-  const blockedStatus = await page.getByText(/BLOCKED/i).first().isVisible().catch(() => false);
-  simBlocked = blockedText || blockedStatus;
-  simBlockedDetail = {
-    banner: await page.getByText(/Would Be Blocked/i).first().textContent().catch(() => null),
-    rulesPassed: await page.getByText(/of \d+ rules passed/i).first().textContent().catch(() => null),
+  await Promise.all([
+    page.waitForResponse(res => res.url().includes('/api/simulate') && res.status() === 200),
+    simBtn.click(),
+  ]);
+  await page.waitForTimeout(300);
+  const limitStatus = (await page.locator('[data-testid="sim-status"]').textContent().catch(() => null)) ||
+                      (await page.locator('span:has-text("SIMULATED") + span').textContent().catch(() => null));
+  const limitBanner = await page.locator('[data-testid="sim-banner"]').textContent().catch(() => null);
+  const limitReason = await page.locator('[data-testid="sim-reason"]').textContent().catch(() => null);
+  simLimitBlockedDetail = {
+    status: limitStatus?.trim() || null,
+    banner: limitBanner?.trim() || null,
+    reason: limitReason?.trim() || null,
   };
 }
+
+// Assert on rendered status and reason text, not on boolean selector
+const simApprovedPass = simApprovedDetail?.status === 'APPROVED' &&
+  (/approved/i.test(simApprovedDetail?.banner || '') || /approved/i.test(simApprovedDetail?.reason || ''));
+const simDenylistPass = simDenylistDetail?.status === 'BLOCKED' &&
+  /denylist/i.test(simDenylistDetail?.reason || '');
+const simLimitPass = simLimitBlockedDetail?.status === 'BLOCKED' &&
+  /exceeds/i.test(simLimitBlockedDetail?.reason || '');
+
 actions.editPolicyAndSimulator = {
   persisted: persistedLimit === '1250',
   restoredTo: originalLimit || '1000',
-  simApproved,
-  simBlocked,
+  simApproved: simApprovedPass,
+  simBlocked: simDenylistPass,
   simApprovedDetail,
-  simBlockedDetail,
+  simDenylistDetail,
+  simLimitBlockedDetail,
+  assertions: {
+    approvedStatus: simApprovedDetail?.status,
+    approvedBanner: simApprovedDetail?.banner,
+    approvedReason: simApprovedDetail?.reason,
+    approvedPass: simApprovedPass,
+    denylistStatus: simDenylistDetail?.status,
+    denylistBanner: simDenylistDetail?.banner,
+    denylistReason: simDenylistDetail?.reason,
+    denylistPass: simDenylistPass,
+    limitStatus: simLimitBlockedDetail?.status,
+    limitReason: simLimitBlockedDetail?.reason,
+    limitPass: simLimitPass,
+  },
 };
 
 // Action 7: Add and remove a webhook on /alerts
