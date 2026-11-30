@@ -1,5 +1,7 @@
 import prisma from '../prismaClient';
 import crypto from 'crypto';
+import { getActiveRuleset } from './ruleManager';
+import { evaluateAllProgrammableRules } from './ruleEngineV2';
 
 export type TransactionRequest = {
   amount: number;
@@ -210,9 +212,9 @@ export function evaluateRules(tx: TransactionRequest, ctx: PolicyEngineContext):
 
   // ── Rule 6: Risk score calculation & breakdown ────────────────────────────
   const knownMerchants = [
-    'Vercel Infrastructure','AWS Compute','Stripe Payments','SendGrid Email',
-    'Cloudflare CDN','OpenAI API','Twilio SMS','GitHub Actions',
-    'Datadog Monitoring','PagerDuty Alerts','Sentry Errors','Notion Workspace'
+    'Vercel Infrastructure', 'AWS Compute', 'Stripe Payments', 'SendGrid Email',
+    'Cloudflare CDN', 'OpenAI API', 'Twilio SMS', 'GitHub Actions',
+    'Datadog Monitoring', 'PagerDuty Alerts', 'Sentry Errors', 'Notion Workspace'
   ];
 
   const riskBreakdown: RiskBreakdownItem[] = [
@@ -436,7 +438,7 @@ export async function evaluatePolicy(tx: TransactionRequest): Promise<PolicyResu
     categoryCaps
   };
 
-  return evaluateRules(tx, {
+  const baseResult = evaluateRules(tx, {
     agent,
     config: normalizedConfig,
     agent24hSpend,
@@ -444,4 +446,45 @@ export async function evaluatePolicy(tx: TransactionRequest): Promise<PolicyResu
     recent1sCount,
     category24hSpend
   });
+
+  try {
+    const activeRuleset = await getActiveRuleset();
+    if (activeRuleset && Array.isArray(activeRuleset.rules) && activeRuleset.rules.length > 0) {
+      const progResult = evaluateAllProgrammableRules(activeRuleset.rules, {
+        tx: {
+          amount: tx.amount,
+          merchant: tx.merchant,
+          agentId: tx.agentId
+        },
+        agent,
+        velocity1s: recent1sCount
+      });
+
+      if (baseResult.ruleResults?.rules && progResult.evaluations.length > 0) {
+        baseResult.ruleResults.rules.push(...progResult.evaluations);
+      }
+
+      if (baseResult.status === 'APPROVED') {
+        if (progResult.overallStatus === 'BLOCKED') {
+          return {
+            ...baseResult,
+            status: 'BLOCKED',
+            reason: progResult.primaryReason || 'Blocked by programmable policy rule',
+            settlementId: undefined
+          };
+        } else if (progResult.overallStatus === 'FLAGGED') {
+          return {
+            ...baseResult,
+            status: 'FLAGGED',
+            reason: progResult.primaryReason || 'Flagged by programmable policy rule',
+            settlementId: undefined
+          };
+        }
+      }
+    }
+  } catch (err) {
+    console.error('Error evaluating programmable rules:', err);
+  }
+
+  return baseResult;
 }

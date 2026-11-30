@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Settings2, Save, Plus, X, Clock, Sliders, Lock, Layers } from 'lucide-react';
 import PolicySimulator from '../components/PolicySimulator';
+import RuleBuilderV2 from '../components/RuleBuilderV2';
 import { apiUrl } from '../lib/api';
 import { useToast } from '../context/ToastContext';
 import { Card, Button, PageHeader, Skeleton, ErrorState } from '../components/ui/primitives';
@@ -28,6 +29,7 @@ export default function Policies() {
   const [newDenyMerchant, setNewDenyMerchant] = useState('');
   const [newAllowMerchant, setNewAllowMerchant] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [activeTab, setActiveTab] = useState<'core' | 'programmable'>('core');
   const toast = useToast();
 
   const loadAll = () => {
@@ -134,36 +136,67 @@ export default function Policies() {
         }
       />
 
+      {/* Policy Engine Switcher Tabs */}
+      <div className="flex items-center gap-2 border-b border-[#E5E7EB] pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab('core')}
+          className={`px-4 py-2 text-xs font-semibold rounded-[8px] transition-colors cursor-pointer ${
+            activeTab === 'core'
+              ? 'bg-[#0F172A] text-white shadow-sm'
+              : 'text-[#64748B] hover:text-[#0F172A] hover:bg-[#F1F5F9]'
+          }`}
+        >
+          Core Guardrails & Simulator
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('programmable')}
+          className={`px-4 py-2 text-xs font-semibold rounded-[8px] transition-colors flex items-center gap-2 cursor-pointer ${
+            activeTab === 'programmable'
+              ? 'bg-[#4F46E5] text-white shadow-sm'
+              : 'text-[#64748B] hover:text-[#0F172A] hover:bg-[#F1F5F9]'
+          }`}
+        >
+          <span>Rule Builder v2 (Programmable)</span>
+          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-white/20">JSON</span>
+        </button>
+      </div>
+
       {error && <ErrorState message={error} onRetry={loadAll} />}
 
-      {isEditing && (
-        <div className="sticky bottom-4 z-30 bg-[#0F172A] text-white px-5 py-3 rounded-[12px] shadow-lg flex items-center justify-between gap-4 border border-slate-800">
-          <div className="flex items-center gap-2 text-xs font-medium">
-            <span className="w-2 h-2 rounded-full bg-[#F59E0B] animate-pulse" />
-            Editing active policy rules — unsaved changes
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                setIsEditing(false);
-                setDraft(policies);
-              }}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-            >
-              Discard
-            </button>
-            <button
-              onClick={handleSave}
-              disabled={isSaving}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold text-white bg-gradient-to-r from-[#4F46E5] to-[#7C3AED] cursor-pointer"
-            >
-              <Save size={13} /> Save Changes
-            </button>
-          </div>
-        </div>
-      )}
+      {activeTab === 'programmable' ? (
+        <RuleBuilderV2 />
+      ) : (
+        <>
+          {isEditing && (
+            <div className="sticky bottom-4 z-30 bg-[#0F172A] text-white px-5 py-3 rounded-[12px] shadow-lg flex items-center justify-between gap-4 border border-slate-800">
+              <div className="flex items-center gap-2 text-xs font-medium">
+                <span className="w-2 h-2 rounded-full bg-[#F59E0B] animate-pulse" />
+                Editing active policy rules — unsaved changes
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    setIsEditing(false);
+                    setDraft(policies);
+                  }}
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                >
+                  Discard
+                </button>
+                <button
+                  onClick={handleSave}
+                  disabled={isSaving}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold text-white bg-gradient-to-r from-[#4F46E5] to-[#7C3AED] cursor-pointer"
+                >
+                  <Save size={13} /> Save Changes
+                </button>
+              </div>
+            </div>
+          )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Core Logic Rules */}
         <Card className="space-y-5">
           <div className="flex items-center gap-2.5 pb-3 border-b border-[#E5E7EB]">
@@ -446,6 +479,8 @@ export default function Policies() {
           </div>
         )}
       </Card>
+        </>
+      )}
     </div>
   );
 }

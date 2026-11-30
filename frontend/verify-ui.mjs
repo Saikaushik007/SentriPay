@@ -43,7 +43,8 @@ page.on('response', res => {
 });
 
 // 1. Open dashboard & click Reset Demo
-await page.goto(`${BASE_URL}/dashboard`, { waitUntil: 'networkidle' });
+await page.goto(`${BASE_URL}/dashboard`, { waitUntil: 'load' });
+await page.waitForTimeout(500);
 await page.getByRole('button', { name: /Demo tools/i }).click();
 await page.getByRole('button', { name: /^Reset$/i }).click();
 await page.waitForTimeout(1500);
@@ -57,7 +58,7 @@ for (const r of ROUTES) {
 
   // 1440px check
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`${BASE_URL}${r.path}`, { waitUntil: 'networkidle' });
+  await page.goto(`${BASE_URL}${r.path}`, { waitUntil: 'load' });
   await page.waitForTimeout(600);
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, `${r.name}-1440.png`), fullPage: true });
 
@@ -80,7 +81,8 @@ for (const r of ROUTES) {
 
 // Test mobile sidebar drawer at 390px
 await page.setViewportSize({ width: 390, height: 844 });
-await page.goto(`${BASE_URL}/dashboard`, { waitUntil: 'networkidle' });
+await page.goto(`${BASE_URL}/dashboard`, { waitUntil: 'load' });
+await page.waitForTimeout(500);
 await page.getByRole('button', { name: /Open navigation/i }).click();
 await page.waitForTimeout(300);
 const drawerVisible = await page.getByRole('button', { name: /Close navigation/i }).isVisible();
@@ -93,7 +95,8 @@ const actions = {};
 // Action 1: Open decision drawer on /dashboard for APPROVED, BLOCKED, and FLAGGED
 actions.decisionDrawer = {};
 for (const status of ['APPROVED', 'BLOCKED', 'FLAGGED']) {
-  await page.goto(`${BASE_URL}/dashboard`, { waitUntil: 'networkidle' });
+  await page.goto(`${BASE_URL}/dashboard`, { waitUntil: 'load' });
+await page.waitForTimeout(500);
   await page.getByRole('button', { name: new RegExp(`^${status}$`, 'i') }).click();
   await page.waitForTimeout(300);
   await page.getByRole('button', { name: /Inspect/i }).first().click();
@@ -113,13 +116,13 @@ actions.runScenario = true;
 await page.getByRole('button', { name: /Close demo tools/i }).click();
 
 // Action 3: Apply a table filter on /transactions
-await page.goto(`${BASE_URL}/transactions`, { waitUntil: 'networkidle' });
+await page.goto(`${BASE_URL}/transactions`, { waitUntil: 'load' });
 await page.getByLabel('Filter by status').selectOption('BLOCKED');
 await page.waitForTimeout(400);
 actions.tableFilter = page.url().includes('status=BLOCKED');
 
 // Action 4: Pause and resume an agent on /agents
-await page.goto(`${BASE_URL}/agents`, { waitUntil: 'networkidle' });
+await page.goto(`${BASE_URL}/agents`, { waitUntil: 'load' });
 await page.getByRole('button', { name: /Pause/i }).first().click();
 await page.waitForTimeout(600);
 await page.getByRole('button', { name: /Resume/i }).first().click();
@@ -127,7 +130,7 @@ await page.waitForTimeout(600);
 actions.pauseResumeAgent = true;
 
 // Action 5: Approve and reject a flagged payment on /approvals
-await page.goto(`${BASE_URL}/approvals`, { waitUntil: 'networkidle' });
+await page.goto(`${BASE_URL}/approvals`, { waitUntil: 'load' });
 const approveBtns = page.getByRole('button', { name: /Approve/i });
 if ((await approveBtns.count()) > 0) {
   await approveBtns.first().click();
@@ -143,8 +146,10 @@ if ((await rejectBtns.count()) > 0) {
 actions.approveReject = true;
 
 // Action 6: Edit a policy & save + reload + restore, plus run simulator (approved & blocked)
-await page.goto(`${BASE_URL}/policies`, { waitUntil: 'networkidle' });
-const editBtn = page.getByRole('button', { name: /Edit/i }).first();
+await page.goto(`${BASE_URL}/policies`, { waitUntil: 'load' });
+await page.waitForTimeout(600);
+const editBtn = page.getByRole('button', { name: /Edit Policies/i }).first();
+await editBtn.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
 if (await editBtn.isVisible().catch(() => false)) {
   await editBtn.click();
   await page.waitForTimeout(300);
@@ -154,11 +159,13 @@ const originalLimit = await txLimitInput.inputValue();
 await txLimitInput.fill('1250');
 await page.getByRole('button', { name: /Save Changes/i }).first().click();
 await page.waitForTimeout(600);
-await page.reload({ waitUntil: 'networkidle' });
-const editBtn2 = page.getByRole('button', { name: /Edit/i }).first();
+await page.reload({ waitUntil: 'load' });
+await page.waitForTimeout(600);
+const editBtn2 = page.getByRole('button', { name: /Edit Policies/i }).first();
+await editBtn2.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
 if (await editBtn2.isVisible().catch(() => false)) {
   await editBtn2.click();
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(300);
 }
 const persistedLimit = await page.locator('input[type="number"]').first().inputValue();
 // Restore original limit
@@ -173,7 +180,7 @@ let simDenylistDetail = null;
 let simLimitBlockedDetail = null;
 
 // Reload policies page fresh
-await page.goto(`${BASE_URL}/policies`, { waitUntil: 'networkidle' });
+await page.goto(`${BASE_URL}/policies`, { waitUntil: 'load' });
 await page.waitForTimeout(500);
 const simBtn = page.getByRole('button', { name: /Test Policy/i }).first();
 const simAmountInput = page.locator('input[type="number"][min="0.01"]').first();
@@ -272,7 +279,7 @@ actions.editPolicyAndSimulator = {
 };
 
 // Action 7: Add and remove a webhook on /alerts
-await page.goto(`${BASE_URL}/alerts`, { waitUntil: 'networkidle' });
+await page.goto(`${BASE_URL}/alerts`, { waitUntil: 'load' });
 await page.getByPlaceholder('https://your-server.com/webhooks/sentripay').fill('https://example.com/pw-hook');
 await page.getByRole('button', { name: /Add webhook/i }).click();
 await page.waitForTimeout(600);
@@ -296,7 +303,8 @@ const agentTxSum = agents24h.reduce((s, a) => s + a.total, 0);
 const agentSpendSum = Math.round(agents24h.reduce((s, a) => s + a.totalSpend, 0) * 100) / 100;
 const expectedApprovalRate = stats24h.total > 0 ? Math.round((stats24h.approved / stats24h.total) * 1000) / 10 : 0;
 
-await page.goto(`${BASE_URL}/dashboard`, { waitUntil: 'networkidle' });
+await page.goto(`${BASE_URL}/dashboard`, { waitUntil: 'load' });
+await page.waitForTimeout(500);
 const dashFlaggedWaiting = await page.getByTestId('dashboard-flagged-waiting').textContent().catch(() => null);
 const bellCount = await page.getByTestId('notif-bell-count').textContent().catch(() => null);
 

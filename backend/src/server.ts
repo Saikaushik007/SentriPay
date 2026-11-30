@@ -48,6 +48,15 @@ app.use(express.json());
 
 import { evaluatePolicy } from './engine/policyEngine';
 import prisma from './prismaClient';
+import {
+  getActiveRuleset,
+  getDraftRuleset,
+  saveDraftRuleset,
+  publishRuleset,
+  rollbackToVersion,
+  testRulesOnHistory
+} from './engine/ruleManager';
+import { DEFAULT_PROGRAMMABLE_RULES, ProgrammableRule } from './engine/ruleEngineV2';
 
 // Helper to construct realistic rule results for historical / seeded rows
 function buildRuleResultsFallback(t: { amount: number; merchant: string; agentId: string; status: string; reason: string; riskScore: number | null }) {
@@ -1033,6 +1042,142 @@ app.get('/api/policies/history', async (req, res) => {
     take: 50
   });
   return res.json(history);
+});
+
+// ─── Rule Engine v2 Programmable Rules ─────────────────────────────────────────
+app.get('/api/rules', async (req, res, next) => {
+  try {
+    const active = await getActiveRuleset();
+    const draft = await getDraftRuleset();
+    return res.json({
+      active,
+      draft,
+      defaultRules: DEFAULT_PROGRAMMABLE_RULES
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/rules/versions', async (req, res, next) => {
+  try {
+    const versions = await prisma.policyRuleVersion.findMany({
+      orderBy: { version: 'desc' }
+    });
+    return res.json(versions);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/rules/draft', async (req, res, next) => {
+  try {
+    const { name, description, rules, actor } = req.body;
+    if (!Array.isArray(rules)) {
+      return res.status(400).json({ error: 'Rules must be an array' });
+    }
+    const draft = await saveDraftRuleset({ name, description, rules, actor });
+    return res.json(draft);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/rules/publish', async (req, res, next) => {
+  try {
+    const { name, description, rules, actor } = req.body;
+    const published = await publishRuleset({ name, description, rules, actor });
+    io.emit('rules_updated', published);
+    return res.json(published);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/rules/rollback', async (req, res, next) => {
+  try {
+    const { version, actor } = req.body;
+    const verNum = parseInt(version, 10);
+    if (isNaN(verNum)) {
+      return res.status(400).json({ error: 'Valid version number required' });
+    }
+    const rolledBack = await rollbackToVersion(verNum, actor);
+    io.emit('rules_updated', rolledBack);
+    return res.json(rolledBack);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/rules/test-history', async (req, res, next) => {
+  try {
+    const { rules, days } = req.body;
+    if (!Array.isArray(rules)) {
+      return res.status(400).json({ error: 'Rules array is required for dry run' });
+    }
+    const result = await testRulesOnHistory(rules, days ? Number(days) : 7);
+    return res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/rules/export', async (req, res, next) => {
+  try {
+    const active = await getActiveRuleset();
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Content-Disposition', `attachment; filename="sentripay-rules-v${active.version}.json"`);
+    return res.json({
+      name: active.name,
+      version: active.version,
+      exportedAt: new Date().toISOString(),
+      rules: active.rules
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/rules/import', async (req, res, next) => {
+  try {
+    const { rules, name, description, publish } = req.body;
+    if (!Array.isArray(rules)) {
+      return res.status(400).json({ error: 'Invalid format: rules array required' });
+    }
+
+    if (publish) {
+      const published = await publishRuleset({
+        rules,
+        name: name || 'Imported Ruleset',
+        description: description || 'Imported from JSON',
+        actor: 'json-import'
+      });
+      io.emit('rules_updated', published);
+      return res.json(published);
+    } else {
+      const draft = await saveDraftRuleset({
+        rules,
+        name: name || 'Imported Ruleset (Draft)',
+        description: description || 'Imported from JSON',
+        actor: 'json-import'
+      });
+      return res.json(draft);
+    }
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/rules/audit', async (req, res, next) => {
+  try {
+    const logs = await prisma.ruleAuditLog.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 50
+    });
+    return res.json(logs);
+  } catch (err) {
+    next(err);
+  }
 });
 
 // ─── Agents ───────────────────────────────────────────────────────────────────

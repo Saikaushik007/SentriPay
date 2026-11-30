@@ -7,21 +7,29 @@ datasource db {
 }
 
 model Transaction {
-  id           String   @id @default(uuid())
-  amount       Float
-  merchant     String
-  agentId      String
-  status       String   // 'APPROVED', 'BLOCKED', 'FLAGGED'
-  reason       String
-  riskScore    Int?
-  settlementId String?  // Set on APPROVED transactions
-  ruleResults  Json?
-  createdAt    DateTime @default(now())
+  id             String   @id @default(uuid())
+  amount         Float
+  merchant       String
+  agentId        String
+  status         String   // 'APPROVED', 'BLOCKED', 'FLAGGED'
+  reason         String
+  riskScore      Int?
+  settlementId   String?  // Set on APPROVED transactions
+  ruleResults    Json?
+  domain         String?
+  endpoint       String?
+  idempotencyKey String?
+  quote          Json?
+  mandateId      String?
+  riskBreakdown  Json?
+  createdAt      DateTime @default(now())
 
   @@index([createdAt])
   @@index([status])
   @@index([agentId])
   @@index([merchant])
+  @@index([domain])
+  @@index([idempotencyKey])
 }
 
 model PolicyConfig {
@@ -34,6 +42,70 @@ model PolicyConfig {
   maxRiskScore   Int      @default(80)
   categoryCaps   Json?
   updatedAt      DateTime @updatedAt
+}
+
+model PolicyRuleVersion {
+  id          String    @id @default(uuid())
+  version     Int       @unique
+  status      String    @default("DRAFT") // 'ACTIVE' | 'DRAFT' | 'ARCHIVED'
+  name        String    @default("Sentinel Guard v2 Ruleset")
+  description String?
+  rules       Json      // Array of programmable rule definitions
+  publishedAt DateTime?
+  publishedBy String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status])
+  @@index([version])
+}
+
+model RuleAuditLog {
+  id              String   @id @default(uuid())
+  action          String   // 'PUBLISH', 'ROLLBACK', 'IMPORT', 'CREATE_DRAFT', 'UPDATE_DRAFT'
+  version         Int
+  previousVersion Int?
+  detail          String
+  actor           String   @default("security-admin")
+  createdAt       DateTime @default(now())
+
+  @@index([version])
+  @@index([createdAt])
+}
+
+model AgentMandate {
+  id          String    @id @default(uuid())
+  agentId     String
+  publicKey   String
+  algorithm   String    @default("ES256") // 'ES256' | 'Ed25519'
+  mandate     Json      // { agentId, maxTxLimit, dailyBudget, allowedMerchants, allowedDomains, validFrom, expiresAt }
+  signature   String
+  status      String    @default("ACTIVE") // 'ACTIVE' | 'REVOKED' | 'EXPIRED'
+  issuedAt    DateTime  @default(now())
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([agentId])
+  @@index([status])
+}
+
+model RedTeamRun {
+  id             String   @id @default(uuid())
+  attackId       String
+  attackName     String
+  category       String
+  payload        Json
+  expectedStatus String
+  actualStatus   String
+  matchedRule    String
+  passed         Boolean
+  reason         String?
+  createdAt      DateTime @default(now())
+
+  @@index([attackId])
+  @@index([createdAt])
 }
 
 model PolicyHistory {
