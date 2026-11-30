@@ -139,7 +139,7 @@ function buildRuleResultsFallback(t: { amount: number; merchant: string; agentId
 // ─── Policy Simulator (dry-run without saving or settling) ───────────────────
 app.post('/api/simulate', async (req, res, next) => {
   try {
-    const { amount, merchant, agentId } = req.body;
+    const { amount, merchant, agentId, domain, endpoint, idempotencyKey, quote, recipient, asset } = req.body;
     const numAmount = parseFloat(amount);
     if (isNaN(numAmount) || !Number.isFinite(numAmount) || numAmount <= 0) {
       return res.status(400).json({ error: 'Valid positive payment amount is required' });
@@ -177,7 +177,7 @@ app.post('/api/simulate', async (req, res, next) => {
 // ─── Payment Intent (core) ────────────────────────────────────────────────────
 app.post('/api/payment-intent', async (req, res, next) => {
   try {
-    const { amount, merchant, agentId } = req.body;
+    const { amount, merchant, agentId, domain, endpoint, idempotencyKey, quote, recipient, asset } = req.body;
     const numAmount = parseFloat(amount);
     if (isNaN(numAmount) || !Number.isFinite(numAmount) || numAmount <= 0) {
       return res.status(400).json({ error: 'Valid positive payment amount is required' });
@@ -204,7 +204,13 @@ app.post('/api/payment-intent', async (req, res, next) => {
     const { status, reason, riskScore, settlementId, ruleResults } = await evaluatePolicy({
       amount: numAmount,
       merchant: merchant.trim(),
-      agentId: agentId.trim()
+      agentId: agentId.trim(),
+      domain: typeof domain === 'string' ? domain.trim() : undefined,
+      endpoint: typeof endpoint === 'string' ? endpoint.trim() : undefined,
+      idempotencyKey: typeof idempotencyKey === 'string' ? idempotencyKey.trim() : undefined,
+      quote: quote && typeof quote === 'object' ? quote : undefined,
+      recipient: typeof recipient === 'string' ? recipient.trim() : undefined,
+      asset: typeof asset === 'string' ? asset.trim() : undefined
     });
 
     const transaction = await prisma.transaction.create({
@@ -216,7 +222,11 @@ app.post('/api/payment-intent', async (req, res, next) => {
         reason,
         riskScore,
         settlementId: settlementId || null,
-        ruleResults
+        ruleResults,
+        domain: typeof domain === 'string' ? domain.trim() : null,
+        endpoint: typeof endpoint === 'string' ? endpoint.trim() : null,
+        idempotencyKey: typeof idempotencyKey === 'string' ? idempotencyKey.trim() : null,
+        quote: quote && typeof quote === 'object' ? quote : undefined
       }
     });
 

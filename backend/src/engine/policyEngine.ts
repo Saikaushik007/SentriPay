@@ -2,11 +2,22 @@ import prisma from '../prismaClient';
 import crypto from 'crypto';
 import { getActiveRuleset } from './ruleManager';
 import { evaluateAllProgrammableRules } from './ruleEngineV2';
+import { evaluateX402Guards, DEFAULT_X402_CONFIG } from './x402Guards';
 
 export type TransactionRequest = {
   amount: number;
   merchant: string;
   agentId: string;
+  domain?: string;
+  endpoint?: string;
+  recipient?: string;
+  asset?: string;
+  idempotencyKey?: string;
+  quote?: {
+    recipient?: string;
+    price?: number;
+    asset?: string;
+  };
 };
 
 export type RuleEvaluation = {
@@ -484,6 +495,73 @@ export async function evaluatePolicy(tx: TransactionRequest): Promise<PolicyResu
     }
   } catch (err) {
     console.error('Error evaluating programmable rules:', err);
+  }
+
+  // ── x402 Protocol Guards ──────────────────────────────────────────────────
+  try {
+    const dupWindowStart = new Date(now.getTime() - DEFAULT_X402_CONFIG.duplicateWindowSeconds * 1000);
+    const loopWindowStart = new Date(now.getTime() - DEFAULT_X402_CONFIG.loopWindowSeconds * 1000);
+
+    const [
+      duplicateIdempotencyKey,
+      duplicateWindowCount,
+      domainAgg,
+      endpointAgg,
+      endpointWindowCount
+    ] = await Promise.all([
+      tx.idempotencyKey
+        ? prisma.transaction.count({ where: { idempotencyKey: tx.idempotencyKey } }).then(c => c > 0)
+        : Promise.resolve(false),
+      prisma.transaction.count({
+        where: {
+          agentId: tx.agentId,
+          merchant: tx.merchant,
+          amount: tx.amount,
+          createdAt: { gt: dupWindowStart }
+        }
+      }),
+      tx.domain
+        ? prisma.transaction.aggregate({
+            _sum: { amount: true },
+            where: { domain: tx.domain, status: 'APPROVED', createdAt: { gt: oneDayAgo } }
+          })
+        : Promise.resolve({ _sum: { amount: 0 } }),
+      tx.endpoint
+        ? prisma.transaction.aggregate({
+            _sum: { amount: true },
+            where: { endpoint: tx.endpoint, status: 'APPROVED', createdAt: { gt: oneDayAgo } }
+          })
+        : Promise.resolve({ _sum: { amount: 0 } }),
+      tx.endpoint
+        ? prisma.transaction.count({
+            where: { agentId: tx.agentId, endpoint: tx.endpoint, createdAt: { gt: loopWindowStart } }
+          })
+        : Promise.resolve(0)
+    ]);
+
+    const x402Res = evaluateX402Guards(tx, {
+      config: DEFAULT_X402_CONFIG,
+      duplicateIdempotencyKey,
+      duplicateWindowCount,
+      domain24hSpend: domainAgg._sum.amount || 0,
+      endpoint24hSpend: endpointAgg._sum.amount || 0,
+      endpointWindowCount
+    });
+
+    if (baseResult.ruleResults?.rules) {
+      baseResult.ruleResults.rules.push(...x402Res.rules);
+    }
+
+    if (baseResult.status === 'APPROVED' && x402Res.blockedReason) {
+      return {
+        ...baseResult,
+        status: 'BLOCKED',
+        reason: x402Res.blockedReason,
+        settlementId: undefined
+      };
+    }
+  } catch (err) {
+    console.error('Error evaluating x402 guards:', err);
   }
 
   return baseResult;
