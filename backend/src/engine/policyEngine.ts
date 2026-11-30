@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { getActiveRuleset } from './ruleManager';
 import { evaluateAllProgrammableRules } from './ruleEngineV2';
 import { evaluateX402Guards, DEFAULT_X402_CONFIG } from './x402Guards';
+import { getActiveAgentMandate, verifyMandateRecord } from './mandates';
 
 export type TransactionRequest = {
   amount: number;
@@ -562,6 +563,25 @@ export async function evaluatePolicy(tx: TransactionRequest): Promise<PolicyResu
     }
   } catch (err) {
     console.error('Error evaluating x402 guards:', err);
+  }
+
+  // ── Signed Intent Mandate Verification ────────────────────────────────────
+  try {
+    const mandateRecord = await getActiveAgentMandate(tx.agentId);
+    const mandateRes = verifyMandateRecord(mandateRecord, tx, now);
+    if (baseResult.ruleResults?.rules) {
+      baseResult.ruleResults.rules.push(mandateRes.evaluation);
+    }
+    if (baseResult.status === 'APPROVED' && !mandateRes.valid) {
+      return {
+        ...baseResult,
+        status: 'BLOCKED',
+        reason: mandateRes.reason,
+        settlementId: undefined
+      };
+    }
+  } catch (err) {
+    console.error('Error verifying agent mandate:', err);
   }
 
   return baseResult;

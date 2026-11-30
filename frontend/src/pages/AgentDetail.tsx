@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { ArrowLeft, ShieldCheck, ShieldAlert, Pause, Play, DollarSign, Activity, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { apiUrl } from '../lib/api';
 import { useTimeRange } from '../context/TimeRangeContext';
+import MandateCard from '../components/MandateCard';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts';
@@ -177,6 +178,11 @@ export default function AgentDetail() {
           <motion.div initial={{ width: 0 }} animate={{ width: `${spendPct}%` }} transition={{ duration: 1 }}
             style={{ height: '100%', background: `linear-gradient(90deg,${spendColor}99,${spendColor})`, borderRadius: 6 }} />
         </div>
+      </div>
+
+      {/* Signed Intent Mandate Card */}
+      <div style={{ marginBottom: 24 }}>
+        <MandateCard agentId={data.id} />
       </div>
 
       {/* Grid: Spend chart + Rule hits */}

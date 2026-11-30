@@ -57,6 +57,7 @@ import {
   testRulesOnHistory
 } from './engine/ruleManager';
 import { DEFAULT_PROGRAMMABLE_RULES, ProgrammableRule } from './engine/ruleEngineV2';
+import { issueAgentMandate, getActiveAgentMandate } from './engine/mandates';
 
 // Helper to construct realistic rule results for historical / seeded rows
 function buildRuleResultsFallback(t: { amount: number; merchant: string; agentId: string; status: string; reason: string; riskScore: number | null }) {
@@ -1499,6 +1500,72 @@ app.get('/api/transactions/rule-hits', async (req, res, next) => {
 });
 
 // ─── Phase I/J: Agent detail ──────────────────────────────────────────────────
+// ─── Agent Signed Intent Mandates ───────────────────────────────────────────
+app.get('/api/agents/:id/mandate', async (req, res, next) => {
+  try {
+    const mandate = await getActiveAgentMandate(req.params.id);
+    const history = await prisma.agentMandate.findMany({
+      where: { agentId: req.params.id },
+      orderBy: { issuedAt: 'desc' },
+      take: 10,
+    });
+    return res.json({ active: mandate, history });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/agents/:id/mandate/issue', async (req, res, next) => {
+  try {
+    const { maxTxLimit, dailyBudget, allowedMerchants, allowedDomains, validDays } = req.body || {};
+    const mandate = await issueAgentMandate({
+      agentId: req.params.id,
+      maxTxLimit: maxTxLimit ? Number(maxTxLimit) : undefined,
+      dailyBudget: dailyBudget ? Number(dailyBudget) : undefined,
+      allowedMerchants: Array.isArray(allowedMerchants) ? allowedMerchants : undefined,
+      allowedDomains: Array.isArray(allowedDomains) ? allowedDomains : undefined,
+      validDays: validDays ? Number(validDays) : 30,
+    });
+    return res.json(mandate);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/agents/:id/mandate/revoke', async (req, res, next) => {
+  try {
+    const now = new Date();
+    const updated = await prisma.agentMandate.updateMany({
+      where: { agentId: req.params.id, status: 'ACTIVE' },
+      data: { status: 'REVOKED', revokedAt: now },
+    });
+    return res.json({ revokedCount: updated.count, revokedAt: now.toISOString() });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/agents/:id/mandate/rotate', async (req, res, next) => {
+  try {
+    const existing = await prisma.agentMandate.findFirst({
+      where: { agentId: req.params.id },
+      orderBy: { issuedAt: 'desc' },
+    });
+    const prevPayload = (existing?.mandate as any) || {};
+    const mandate = await issueAgentMandate({
+      agentId: req.params.id,
+      maxTxLimit: prevPayload.maxTxLimit,
+      dailyBudget: prevPayload.dailyBudget,
+      allowedMerchants: prevPayload.allowedMerchants,
+      allowedDomains: prevPayload.allowedDomains,
+      validDays: 30,
+    });
+    return res.json(mandate);
+  } catch (err) {
+    next(err);
+  }
+});
+
 app.get('/api/agents/:id', async (req, res, next) => {
   try {
     const { id } = req.params;
