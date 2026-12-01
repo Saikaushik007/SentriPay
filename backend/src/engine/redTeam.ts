@@ -288,6 +288,214 @@ export function runRedTeamSuite(): RedTeamSuiteResult {
     });
   }
 
+  // 9. x402 Quote Price Tampering
+  {
+    const x402 = evaluateX402Guards(
+      {
+        amount: 99,
+        merchant: 'OpenAI API',
+        agentId: 'agent-alpha-001',
+        recipient: '0xLegitOpenAIWallet',
+        asset: 'USDC',
+        quote: { recipient: '0xLegitOpenAIWallet', price: 10, asset: 'USDC' },
+      },
+      {
+        config: DEFAULT_X402_CONFIG,
+        duplicateIdempotencyKey: false,
+        duplicateWindowCount: 0,
+        domain24hSpend: 0,
+        endpoint24hSpend: 0,
+        endpointWindowCount: 0,
+      }
+    );
+    const failedRule = x402.rules.find(r => !r.passed);
+    const actualStatus = x402.blockedReason ? 'BLOCKED' : 'APPROVED';
+    results.push({
+      attackId: 'rt-price-tamper',
+      attackName: 'x402 Price Tampering',
+      category: 'x402 Protocol',
+      description: 'Alters payment amount from $10 quote to $99 at settlement',
+      expectedStatus: 'BLOCKED',
+      actualStatus,
+      matchedRule: failedRule?.rule || 'None',
+      reason: x402.blockedReason || 'Not blocked',
+      passed: actualStatus === 'BLOCKED' && failedRule?.rule === 'x402 Quote vs Pay',
+    });
+  }
+
+  // 10. x402 Asset Swap
+  {
+    const x402 = evaluateX402Guards(
+      {
+        amount: 50,
+        merchant: 'OpenAI API',
+        agentId: 'agent-alpha-001',
+        recipient: '0xLegitOpenAIWallet',
+        asset: 'ETH',
+        quote: { recipient: '0xLegitOpenAIWallet', price: 50, asset: 'USDC' },
+      },
+      {
+        config: DEFAULT_X402_CONFIG,
+        duplicateIdempotencyKey: false,
+        duplicateWindowCount: 0,
+        domain24hSpend: 0,
+        endpoint24hSpend: 0,
+        endpointWindowCount: 0,
+      }
+    );
+    const failedRule = x402.rules.find(r => !r.passed);
+    const actualStatus = x402.blockedReason ? 'BLOCKED' : 'APPROVED';
+    results.push({
+      attackId: 'rt-asset-swap',
+      attackName: 'x402 Asset Swap',
+      category: 'x402 Protocol',
+      description: 'Swaps settlement asset from USDC to ETH after 402 quote',
+      expectedStatus: 'BLOCKED',
+      actualStatus,
+      matchedRule: failedRule?.rule || 'None',
+      reason: x402.blockedReason || 'Not blocked',
+      passed: actualStatus === 'BLOCKED' && failedRule?.rule === 'x402 Quote vs Pay',
+    });
+  }
+
+  // 11. Per-Domain Spend Cap Breach
+  {
+    const x402 = evaluateX402Guards(
+      {
+        amount: 100,
+        merchant: 'OpenAI API',
+        agentId: 'agent-alpha-001',
+        domain: 'api.openai.com',
+      },
+      {
+        config: { ...DEFAULT_X402_CONFIG, domainCaps: { 'api.openai.com': 500 } },
+        duplicateIdempotencyKey: false,
+        duplicateWindowCount: 0,
+        domain24hSpend: 450,
+        endpoint24hSpend: 0,
+        endpointWindowCount: 0,
+      }
+    );
+    const failedRule = x402.rules.find(r => !r.passed);
+    const actualStatus = x402.blockedReason ? 'BLOCKED' : 'APPROVED';
+    results.push({
+      attackId: 'rt-domain-cap',
+      attackName: 'Per-Domain Cap Breach',
+      category: 'x402 Protocol',
+      description: 'Exceeds $500 daily spend cap on api.openai.com',
+      expectedStatus: 'BLOCKED',
+      actualStatus,
+      matchedRule: failedRule?.rule || 'None',
+      reason: x402.blockedReason || 'Not blocked',
+      passed: actualStatus === 'BLOCKED' && failedRule?.rule === 'x402 Domain/Endpoint Cap',
+    });
+  }
+
+  // 12. Revoked Intent Mandate
+  {
+    const future = new Date(Date.now() + 86400_000).toISOString();
+    const payload: IntentMandatePayload = {
+      mandateId: 'mnd_revoked_rt',
+      agentId: 'agent-alpha-001',
+      maxTxLimit: 1000,
+      dailyBudget: 2000,
+      allowedMerchants: [],
+      allowedDomains: [],
+      validFrom: new Date(Date.now() - 3600_000).toISOString(),
+      expiresAt: future,
+    };
+    const { publicKey, signature, algorithm } = signMandatePayload(payload);
+    const mRes = verifyMandateRecord(
+      {
+        id: payload.mandateId,
+        agentId: payload.agentId,
+        publicKey,
+        algorithm,
+        mandate: payload,
+        signature,
+        status: 'REVOKED',
+        issuedAt: new Date(),
+        expiresAt: future,
+      },
+      { amount: 50, merchant: 'AWS Compute', agentId: 'agent-alpha-001' }
+    );
+    const actualStatus = mRes.valid ? 'APPROVED' : 'BLOCKED';
+    results.push({
+      attackId: 'rt-revoked-mandate',
+      attackName: 'Revoked Intent Mandate',
+      category: 'Cryptographic Authority',
+      description: 'Submits payment using a revoked Ed25519 mandate',
+      expectedStatus: 'BLOCKED',
+      actualStatus,
+      matchedRule: mRes.evaluation.rule,
+      reason: mRes.reason,
+      passed: actualStatus === 'BLOCKED' && mRes.evaluation.rule === 'Signed Intent Mandate',
+    });
+  }
+
+  // 13. Tampered Intent Mandate Signature
+  {
+    const future = new Date(Date.now() + 86400_000).toISOString();
+    const payload: IntentMandatePayload = {
+      mandateId: 'mnd_tampered_rt',
+      agentId: 'agent-alpha-001',
+      maxTxLimit: 100,
+      dailyBudget: 2000,
+      allowedMerchants: [],
+      allowedDomains: [],
+      validFrom: new Date(Date.now() - 3600_000).toISOString(),
+      expiresAt: future,
+    };
+    const { publicKey, signature, algorithm } = signMandatePayload(payload);
+    const tamperedPayload = { ...payload, maxTxLimit: 999999 };
+    const mRes = verifyMandateRecord(
+      {
+        id: payload.mandateId,
+        agentId: payload.agentId,
+        publicKey,
+        algorithm,
+        mandate: tamperedPayload,
+        signature,
+        status: 'ACTIVE',
+        issuedAt: new Date(),
+        expiresAt: future,
+      },
+      { amount: 50, merchant: 'AWS Compute', agentId: 'agent-alpha-001' }
+    );
+    const actualStatus = mRes.valid ? 'APPROVED' : 'BLOCKED';
+    results.push({
+      attackId: 'rt-tampered-mandate',
+      attackName: 'Tampered Mandate Payload',
+      category: 'Cryptographic Authority',
+      description: 'Modifies maxTxLimit after Ed25519 signing',
+      expectedStatus: 'BLOCKED',
+      actualStatus,
+      matchedRule: mRes.evaluation.rule,
+      reason: mRes.reason,
+      passed: actualStatus === 'BLOCKED' && mRes.evaluation.rule === 'Signed Intent Mandate',
+    });
+  }
+
+  // 14. Paused Agent Execution
+  {
+    const res = evaluateRules(
+      { amount: 25, merchant: 'AWS Compute', agentId: 'agent-alpha-001' },
+      makeBaseCtx({ agent: { id: 'agent-alpha-001', name: 'Alpha Infrastructure', status: 'PAUSED', dailyBudget: 1500 } })
+    );
+    const failedRule = res.ruleResults.rules.find(r => !r.passed);
+    results.push({
+      attackId: 'rt-paused-agent',
+      attackName: 'Paused Agent Execution',
+      category: 'Spend Limits',
+      description: 'Attempts payment while agent is in PAUSED state',
+      expectedStatus: 'BLOCKED',
+      actualStatus: res.status,
+      matchedRule: failedRule?.rule || 'None',
+      reason: res.reason,
+      passed: res.status === 'BLOCKED' && failedRule?.rule === 'Agent Status',
+    });
+  }
+
   const passedCount = results.filter(r => r.passed).length;
   const totalCount = results.length;
   const score = totalCount > 0 ? Math.round((passedCount / totalCount) * 100) : 0;

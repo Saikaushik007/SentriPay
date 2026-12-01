@@ -2044,7 +2044,6 @@ app.get('/api/soc-dashboard', async (req, res, next) => {
       prisma.transaction.findMany({
         where: { createdAt: { gte: curStart } },
         orderBy: { createdAt: 'desc' },
-        include: { agent: { select: { name: true } } },
       }),
       prisma.transaction.findMany({
         where: { createdAt: { gte: prevStart, lt: curStart } },
@@ -2053,6 +2052,8 @@ app.get('/api/soc-dashboard', async (req, res, next) => {
       prisma.agent.findMany(),
       prisma.playbookLog.findMany({ where: { undone: false }, orderBy: { createdAt: 'desc' }, take: 5 }),
     ]);
+
+    const agentNameMap = new Map(agents.map(a => [a.id, a.name]));
 
     const calcMetrics = (txs: { status: string; amount: number }[]) => {
       const processed = txs.length;
@@ -2073,7 +2074,7 @@ app.get('/api/soc-dashboard', async (req, res, next) => {
       .map(t => ({
         id: t.id,
         agentId: t.agentId,
-        agentName: t.agent?.name || t.agentId,
+        agentName: agentNameMap.get(t.agentId) || t.agentId,
         merchant: t.merchant,
         amount: t.amount,
         riskScore: t.riskScore,
@@ -2109,7 +2110,7 @@ app.get('/api/soc-dashboard', async (req, res, next) => {
     for (const t of curTxs.filter(x => x.status !== 'APPROVED')) {
       const r = t.reason || 'Policy Rule';
       ruleMap.set(r, (ruleMap.get(r) || 0) + 1);
-      const existing = agentAlertMap.get(t.agentId) || { agentId: t.agentId, agentName: t.agent?.name || t.agentId, count: 0 };
+      const existing = agentAlertMap.get(t.agentId) || { agentId: t.agentId, agentName: agentNameMap.get(t.agentId) || t.agentId, count: 0 };
       existing.count++;
       agentAlertMap.set(t.agentId, existing);
     }
@@ -2133,7 +2134,7 @@ app.get('/api/soc-dashboard', async (req, res, next) => {
         anomalies: curTxs
           .filter(t => t.status === 'BLOCKED' || t.riskScore >= 75)
           .slice(0, 4)
-          .map(t => ({ id: t.id, merchant: t.merchant, agentName: t.agent?.name || t.agentId, riskScore: t.riskScore, reason: t.reason })),
+          .map(t => ({ id: t.id, merchant: t.merchant, agentName: agentNameMap.get(t.agentId) || t.agentId, riskScore: t.riskScore, reason: t.reason })),
       },
       workNext: {
         flaggedQueue,
@@ -2160,7 +2161,6 @@ app.get('/api/merchants/:name', async (req, res, next) => {
         where: { merchant: merchantName },
         orderBy: { createdAt: 'desc' },
         take: 100,
-        include: { agent: { select: { id: true, name: true } } },
       }),
       prisma.policyConfig.findFirst(),
     ]);

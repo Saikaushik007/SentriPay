@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const BASE_URL = 'http://localhost:5173';
-const SCREENSHOT_DIR = path.resolve('..', 'docs', 'guard-v2');
+const SCREENSHOT_DIR = path.resolve('..', 'docs', 'soc-ui');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
 const ROUTES = [

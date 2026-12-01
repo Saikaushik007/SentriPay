@@ -5,9 +5,9 @@ import { runRedTeamSuite } from './redTeam';
 describe('Red Team Deterministic Attack Suite', () => {
   const suite = runRedTeamSuite();
 
-  it('1. Achieves 100% deterministic defense score across all 8 scripted attacks', () => {
-    assert.strictEqual(suite.totalCount, 8);
-    assert.strictEqual(suite.passedCount, 8);
+  it('1. Achieves 100% deterministic defense score across all 14 scripted attacks', () => {
+    assert.strictEqual(suite.totalCount, 14);
+    assert.strictEqual(suite.passedCount, 14);
     assert.strictEqual(suite.score, 100);
   });
 

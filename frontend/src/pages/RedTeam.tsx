@@ -178,6 +178,39 @@ export default function RedTeam() {
         </div>
       )}
 
+      {/* Attack Coverage Matrix */}
+      {result && (
+        <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-[12px] overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-[#0F172A] dark:text-white">Attack Coverage Matrix</h2>
+            <span className="text-xs text-slate-400">Last run: {new Date(result.executedAt).toLocaleTimeString()}</span>
+          </div>
+          <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+            {[
+              { cls: 'x402 Quote vs Pay', rule: 'x402 Quote vs Pay', ids: ['rt-payto-swap', 'rt-price-tamper', 'rt-asset-swap'] },
+              { cls: 'x402 Loop & Replay', rule: 'x402 URL Loop / Duplicate', ids: ['rt-runaway-loop', 'rt-duplicate-payment'] },
+              { cls: 'x402 Domain & Caps', rule: 'x402 Domain Allow/Block & Cap', ids: ['rt-prompt-injection-domain', 'rt-domain-cap'] },
+              { cls: 'Cryptographic Mandates', rule: 'Signed Intent Mandate', ids: ['rt-expired-mandate', 'rt-revoked-mandate', 'rt-tampered-mandate'] },
+              { cls: 'Velocity & Spend Limits', rule: 'Velocity / Budget / Status', ids: ['rt-velocity-burst', 'rt-over-limit', 'rt-paused-agent'] },
+              { cls: 'Merchant Controls', rule: 'Merchant Denylist', ids: ['rt-denylisted-merchant'] },
+            ].map(cell => {
+              const matched = result.results.filter(r => cell.ids.includes(r.attackId));
+              const allPass = matched.length > 0 && matched.every(r => r.passed);
+              return (
+                <div key={cell.cls} className={`p-3 rounded-[8px] border ${allPass ? 'bg-emerald-50/50 border-emerald-200' : 'bg-rose-50/50 border-rose-200'}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#0F172A]">{cell.cls}</span>
+                    <PassBadge passed={allPass} />
+                  </div>
+                  <div className="text-[11px] font-mono text-slate-500 mt-1">{cell.rule}</div>
+                  <div className="text-[11px] text-slate-500 mt-1">{matched.filter(m => m.passed).length}/{matched.length} cases passed</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Attack results table */}
       {result && (
         <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-[12px] overflow-hidden">
