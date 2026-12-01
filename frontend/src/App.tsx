@@ -21,6 +21,7 @@ const MerchantInsights = lazy(() => import('./pages/MerchantInsights'));
 const Analytics = lazy(() => import('./pages/Analytics'));
 const AlertSettings = lazy(() => import('./pages/AlertSettings'));
 const Settings = lazy(() => import('./pages/Settings'));
+const RedTeam = lazy(() => import('./pages/RedTeam'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
 function PageFallback() {
@@ -119,6 +120,7 @@ function AnimatedRoutes() {
             <Route path="/alerts" element={<ErrorBoundary label="Alerts"><AlertSettings /></ErrorBoundary>} />
             <Route path="/integrate" element={<ErrorBoundary label="Integrate"><Integrate /></ErrorBoundary>} />
             <Route path="/settings" element={<ErrorBoundary label="Settings"><Settings /></ErrorBoundary>} />
+            <Route path="/red-team" element={<ErrorBoundary label="RedTeam"><RedTeam /></ErrorBoundary>} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>

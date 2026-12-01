@@ -58,6 +58,7 @@ import {
 } from './engine/ruleManager';
 import { DEFAULT_PROGRAMMABLE_RULES, ProgrammableRule } from './engine/ruleEngineV2';
 import { issueAgentMandate, getActiveAgentMandate } from './engine/mandates';
+import { runRedTeamSuite } from './engine/redTeam';
 
 // Helper to construct realistic rule results for historical / seeded rows
 function buildRuleResultsFallback(t: { amount: number; merchant: string; agentId: string; status: string; reason: string; riskScore: number | null }) {
@@ -1561,6 +1562,46 @@ app.post('/api/agents/:id/mandate/rotate', async (req, res, next) => {
       validDays: 30,
     });
     return res.json(mandate);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ─── Red Team Deterministic Attack Suite ────────────────────────────────────
+app.post('/api/red-team/run', async (req, res, next) => {
+  try {
+    const suite = runRedTeamSuite();
+    // Persist each attack run in RedTeamRun
+    await Promise.all(
+      suite.results.map(r =>
+        prisma.redTeamRun.create({
+          data: {
+            attackId: r.attackId,
+            attackName: r.attackName,
+            category: r.category,
+            payload: { description: r.description } as any,
+            expectedStatus: r.expectedStatus,
+            actualStatus: r.actualStatus,
+            matchedRule: r.matchedRule,
+            passed: r.passed,
+            reason: r.reason,
+          },
+        })
+      )
+    );
+    return res.json(suite);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/red-team/history', async (req, res, next) => {
+  try {
+    const runs = await prisma.redTeamRun.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 40,
+    });
+    return res.json(runs);
   } catch (err) {
     next(err);
   }
