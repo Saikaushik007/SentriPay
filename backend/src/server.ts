@@ -60,6 +60,8 @@ import { DEFAULT_PROGRAMMABLE_RULES, ProgrammableRule } from './engine/ruleEngin
 import { issueAgentMandate, getActiveAgentMandate } from './engine/mandates';
 import { runRedTeamSuite } from './engine/redTeam';
 import { computeAgentBaseline, computeVelocityWindows } from './engine/riskScoringV2';
+import { DEFAULT_PLAYBOOKS } from './engine/playbooks';
+import crypto from 'crypto';
 
 // Helper to construct realistic rule results for historical / seeded rows
 function buildRuleResultsFallback(t: { amount: number; merchant: string; agentId: string; status: string; reason: string; riskScore: number | null }) {
@@ -1863,6 +1865,169 @@ app.get('/health', async (_req, res) => {
       error: 'Database health check failed'
     });
   }
+});
+
+// ─── Playbooks & Tamper-Evident Audit Chain & Posture ─────────────────────────
+async function appendAuditChain(actor: string, action: string, target: string, details: string) {
+  const last = await prisma.auditChainEntry.findFirst({ orderBy: { seq: 'desc' } });
+  const prevHash = last ? last.hash : 'GENESIS_000000000000000000000000';
+  const seq = (last?.seq ?? 0) + 1;
+  const payload = `${seq}|${actor}|${action}|${target}|${details}|${prevHash}`;
+  const hash = crypto.createHash('sha256').update(payload).digest('hex');
+  return prisma.auditChainEntry.create({
+    data: { seq, actor, action, target, details, prevHash, hash },
+  });
+}
+
+app.get('/api/playbooks', async (_req, res, next) => {
+  try {
+    let list = await prisma.playbook.findMany({ orderBy: { createdAt: 'asc' } });
+    if (list.length === 0) {
+      for (const pb of DEFAULT_PLAYBOOKS) {
+        await prisma.playbook.create({ data: pb });
+      }
+      list = await prisma.playbook.findMany({ orderBy: { createdAt: 'asc' } });
+    }
+    return res.json({ playbooks: list });
+  } catch (err) { next(err); }
+});
+
+app.post('/api/playbooks', async (req, res, next) => {
+  try {
+    const { name, description, condition, threshold, windowMins, action } = req.body;
+    if (!name || !condition || !action) return res.status(400).json({ error: 'name, condition, action required' });
+    const pb = await prisma.playbook.create({
+      data: {
+        name,
+        description: description || '',
+        condition,
+        threshold: Number(threshold) || 3,
+        windowMins: Number(windowMins) || 60,
+        action,
+        enabled: true,
+      },
+    });
+    await appendAuditChain('operator', 'CREATE_PLAYBOOK', pb.id, `Created playbook "${pb.name}"`);
+    return res.status(201).json(pb);
+  } catch (err) { next(err); }
+});
+
+app.patch('/api/playbooks/:id/toggle', async (req, res, next) => {
+  try {
+    const pb = await prisma.playbook.findUnique({ where: { id: req.params.id } });
+    if (!pb) return res.status(404).json({ error: 'Playbook not found' });
+    const updated = await prisma.playbook.update({
+      where: { id: pb.id },
+      data: { enabled: !pb.enabled },
+    });
+    await appendAuditChain('operator', 'TOGGLE_PLAYBOOK', pb.id, `${updated.enabled ? 'Enabled' : 'Disabled'} "${pb.name}"`);
+    return res.json(updated);
+  } catch (err) { next(err); }
+});
+
+app.get('/api/playbooks/logs', async (_req, res, next) => {
+  try {
+    const logs = await prisma.playbookLog.findMany({ orderBy: { createdAt: 'desc' }, take: 50 });
+    return res.json({ logs });
+  } catch (err) { next(err); }
+});
+
+app.post('/api/playbooks/logs/:id/undo', async (req, res, next) => {
+  try {
+    const log = await prisma.playbookLog.findUnique({ where: { id: req.params.id } });
+    if (!log) return res.status(404).json({ error: 'Playbook log not found' });
+    if (log.undone) return res.status(400).json({ error: 'Already undone' });
+    if (log.action === 'PAUSE_AGENT') {
+      await prisma.agent.update({ where: { id: log.agentId }, data: { status: 'ACTIVE' } }).catch(() => {});
+    }
+    const updated = await prisma.playbookLog.update({
+      where: { id: log.id },
+      data: { undone: true, undoneAt: new Date() },
+    });
+    await appendAuditChain('operator', 'UNDO_PLAYBOOK_ACTION', log.agentId, `Undid ${log.action} from playbook "${log.playbookName}"`);
+    return res.json(updated);
+  } catch (err) { next(err); }
+});
+
+app.get('/api/audit-chain', async (_req, res, next) => {
+  try {
+    let entries = await prisma.auditChainEntry.findMany({ orderBy: { seq: 'desc' }, take: 100 });
+    if (entries.length === 0) {
+      await appendAuditChain('system', 'INIT_AUDIT_CHAIN', 'sentripay-core', 'Initialized tamper-evident SHA-256 audit chain');
+      entries = await prisma.auditChainEntry.findMany({ orderBy: { seq: 'desc' }, take: 100 });
+    }
+    return res.json({ entries });
+  } catch (err) { next(err); }
+});
+
+app.post('/api/audit-chain/verify', async (_req, res, next) => {
+  try {
+    const entries = await prisma.auditChainEntry.findMany({ orderBy: { seq: 'asc' } });
+    let expectedPrev = 'GENESIS_000000000000000000000000';
+    let brokenAt: number | null = null;
+    for (const e of entries) {
+      const payload = `${e.seq}|${e.actor}|${e.action}|${e.target}|${e.details}|${expectedPrev}`;
+      const expectedHash = crypto.createHash('sha256').update(payload).digest('hex');
+      if (e.prevHash !== expectedPrev || e.hash !== expectedHash) {
+        brokenAt = e.seq;
+        break;
+      }
+      expectedPrev = e.hash;
+    }
+    return res.json({
+      valid: brokenAt === null,
+      checkedCount: entries.length,
+      brokenAt,
+      verifiedAt: new Date().toISOString(),
+    });
+  } catch (err) { next(err); }
+});
+
+app.get('/api/posture', async (_req, res, next) => {
+  try {
+    const [agents, mandates, playbooks, ruleVersions, redTeamRuns] = await Promise.all([
+      prisma.agent.findMany({ select: { id: true, name: true, status: true } }),
+      prisma.agentMandate.findMany({ where: { status: 'ACTIVE' } }),
+      prisma.playbook.findMany(),
+      prisma.policyRuleVersion.findMany({ where: { status: 'PUBLISHED' } }),
+      prisma.redTeamRun.findMany({ orderBy: { createdAt: 'desc' }, take: 1 }),
+    ]);
+    const now = new Date();
+    const validMandateAgentIds = new Set(
+      mandates.filter(m => new Date(m.expiresAt) > now).map(m => m.agentId)
+    );
+    const agentsWithoutMandate = agents.filter(a => !validMandateAgentIds.has(a.id));
+    const enabledPlaybooks = playbooks.filter(p => p.enabled).length;
+    const latestRedTeam = redTeamRuns[0] ? { score: redTeamRuns[0].score, executedAt: redTeamRuns[0].createdAt } : null;
+
+    const recommendations: string[] = [];
+    if (agentsWithoutMandate.length > 0) {
+      recommendations.push(`Issue signed Intent Mandates for ${agentsWithoutMandate.length} uncovered agent(s).`);
+    }
+    if (enabledPlaybooks === 0) {
+      recommendations.push('Enable at least one automated response playbook for repeated blocks or payTo swaps.');
+    }
+    if (!latestRedTeam || latestRedTeam.score < 100) {
+      recommendations.push('Run the Red Team suite to verify 100% deterministic attack coverage.');
+    }
+
+    const mandateCoverage = agents.length > 0 ? Math.round((validMandateAgentIds.size / agents.length) * 100) : 100;
+    const coverageScore = Math.round((mandateCoverage + (latestRedTeam?.score ?? 100) + (enabledPlaybooks > 0 ? 100 : 50)) / 3);
+
+    return res.json({
+      coverageScore,
+      controls: {
+        activeRulesets: ruleVersions.length,
+        totalAgents: agents.length,
+        validMandates: validMandateAgentIds.size,
+        agentsWithoutMandate: agentsWithoutMandate.map(a => ({ id: a.id, name: a.name })),
+        enabledPlaybooks,
+        totalPlaybooks: playbooks.length,
+        latestRedTeam,
+      },
+      recommendations,
+    });
+  } catch (err) { next(err); }
 });
 
 // ─── Global Error Handler (no stack traces in production) ─────────────────────

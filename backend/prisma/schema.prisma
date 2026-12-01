@@ -151,3 +151,42 @@ model WebhookDeliveryLog {
   @@index([createdAt])
   @@index([event])
 }
+
+
+model Playbook {
+  id          String   @id @default(cuid())
+  name        String
+  description String   @default("")
+  condition   String   // N_BLOCKS_IN_WINDOW | PAYTO_SWAP | MANDATE_VIOLATION | HIGH_RISK_SCORE
+  threshold   Int      @default(3)
+  windowMins  Int      @default(60)
+  action      String   // PAUSE_AGENT | MOVE_TO_REVIEW | SEND_WEBHOOK
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model PlaybookLog {
+  id          String   @id @default(cuid())
+  playbookId  String
+  playbookName String
+  agentId     String
+  action      String
+  triggerRule String
+  reason      String
+  undone      Boolean  @default(false)
+  undoneAt    DateTime?
+  createdAt   DateTime @default(now())
+}
+
+model AuditChainEntry {
+  id        String   @id @default(cuid())
+  seq       Int      @default(0)
+  actor     String
+  action    String
+  target    String
+  details   String
+  prevHash  String
+  hash      String
+  createdAt DateTime @default(now())
+}

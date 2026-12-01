@@ -178,6 +178,7 @@ export default function Layout({ children, onOpenPalette }: LayoutProps) {
     { to: '/merchants', label: 'Merchants', icon: Store },
     { to: '/analytics', label: 'Analytics', icon: BarChart3 },
     { to: '/red-team', label: 'Red Team', icon: FlaskConical },
+    { to: '/posture', label: 'Posture', icon: ShieldCheck },
     { to: '/alerts', label: 'Alerts', icon: Bell },
     { to: '/integrate', label: 'Integrate', icon: Code2 },
     { to: '/settings', label: 'Settings', icon: Settings },
