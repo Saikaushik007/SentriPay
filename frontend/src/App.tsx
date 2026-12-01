@@ -18,6 +18,7 @@ const Agents = lazy(() => import('./pages/Agents'));
 const Integrate = lazy(() => import('./pages/Integrate'));
 const AgentDetail = lazy(() => import('./pages/AgentDetail'));
 const MerchantInsights = lazy(() => import('./pages/MerchantInsights'));
+const MerchantDetail = lazy(() => import('./pages/MerchantDetail'));
 const Analytics = lazy(() => import('./pages/Analytics'));
 const AlertSettings = lazy(() => import('./pages/AlertSettings'));
 const Settings = lazy(() => import('./pages/Settings'));
@@ -117,6 +118,7 @@ function AnimatedRoutes() {
             <Route path="/agents" element={<ErrorBoundary label="Agents"><Agents /></ErrorBoundary>} />
             <Route path="/agents/:id" element={<ErrorBoundary label="Agent detail"><AgentDetail /></ErrorBoundary>} />
             <Route path="/merchants" element={<ErrorBoundary label="Merchants"><MerchantInsights /></ErrorBoundary>} />
+            <Route path="/merchants/:name" element={<ErrorBoundary label="Merchant detail"><MerchantDetail /></ErrorBoundary>} />
             <Route path="/analytics" element={<ErrorBoundary label="Analytics"><Analytics /></ErrorBoundary>} />
             <Route path="/alerts" element={<ErrorBoundary label="Alerts"><AlertSettings /></ErrorBoundary>} />
             <Route path="/integrate" element={<ErrorBoundary label="Integrate"><Integrate /></ErrorBoundary>} />

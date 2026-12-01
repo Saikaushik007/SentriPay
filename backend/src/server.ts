@@ -2151,6 +2151,68 @@ app.get('/api/soc-dashboard', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// ─── Merchant Investigation Page Endpoints ────────────────────────────────────
+app.get('/api/merchants/:name', async (req, res, next) => {
+  try {
+    const merchantName = decodeURIComponent(req.params.name);
+    const [txs, policy] = await Promise.all([
+      prisma.transaction.findMany({
+        where: { merchant: merchantName },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+        include: { agent: { select: { id: true, name: true } } },
+      }),
+      prisma.policyConfig.findFirst(),
+    ]);
+
+    const denylist: string[] = policy ? JSON.parse(policy.denylist || '[]') : [];
+    const isDenylisted = denylist.some(d => d.toLowerCase() === merchantName.toLowerCase());
+    const approved = txs.filter(t => t.status === 'APPROVED');
+    const blocked = txs.filter(t => t.status === 'BLOCKED');
+    const flagged = txs.filter(t => t.status === 'FLAGGED');
+    const totalSpend = Math.round(approved.reduce((s, t) => s + t.amount, 0) * 100) / 100;
+
+    const ruleHits: Record<string, number> = {};
+    for (const t of txs.filter(x => x.status !== 'APPROVED')) {
+      const r = t.reason || 'Policy Rule';
+      ruleHits[r] = (ruleHits[r] || 0) + 1;
+    }
+
+    return res.json({
+      name: merchantName,
+      isDenylisted,
+      stats: {
+        totalCount: txs.length,
+        approvedCount: approved.length,
+        blockedCount: blocked.length,
+        flaggedCount: flagged.length,
+        totalSpend,
+      },
+      ruleHits: Object.entries(ruleHits).map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count),
+      transactions: txs,
+    });
+  } catch (err) { next(err); }
+});
+
+app.post('/api/merchants/:name/denylist', async (req, res, next) => {
+  try {
+    const merchantName = decodeURIComponent(req.params.name);
+    const policy = await prisma.policyConfig.findFirst();
+    if (!policy) return res.status(404).json({ error: 'Policy config not found' });
+    const denylist: string[] = JSON.parse(policy.denylist || '[]');
+    const exists = denylist.some(d => d.toLowerCase() === merchantName.toLowerCase());
+    const updatedList = exists
+      ? denylist.filter(d => d.toLowerCase() !== merchantName.toLowerCase())
+      : [...denylist, merchantName];
+    await prisma.policyConfig.update({
+      where: { id: policy.id },
+      data: { denylist: JSON.stringify(updatedList) },
+    });
+    await appendAuditChain('operator', exists ? 'REMOVE_DENYLIST' : 'ADD_DENYLIST', merchantName, `${exists ? 'Removed' : 'Added'} ${merchantName} on global denylist`);
+    return res.json({ isDenylisted: !exists, denylist: updatedList });
+  } catch (err) { next(err); }
+});
+
 // ─── Global Error Handler (no stack traces in production) ─────────────────────
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error('Server error:', err?.message || err);
