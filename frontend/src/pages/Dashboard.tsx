@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo, useCallback } from 'react';
+import SocBands from '../components/SocBands';
 import { Link } from 'react-router-dom';
 import {
   BarChart,
@@ -365,6 +366,8 @@ export default function Dashboard() {
       />
 
       {error && <ErrorState message={error} onRetry={fetchAll} />}
+
+      <SocBands />
 
       {/* 4 KPI Cards */}
       <ErrorBoundary label="KPI summary">

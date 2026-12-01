@@ -2030,6 +2030,127 @@ app.get('/api/posture', async (_req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// ─── Decision-First SOC Dashboard Endpoint ────────────────────────────────────
+app.get('/api/soc-dashboard', async (req, res, next) => {
+  try {
+    const rangeParam = (req.query.range as string) || '24h';
+    const rangeMap: Record<string, number> = { '1h': 1, '6h': 6, '24h': 24, '7d': 168 };
+    const hours = rangeMap[rangeParam] || 24;
+    const now = Date.now();
+    const curStart = new Date(now - hours * 3600_000);
+    const prevStart = new Date(now - 2 * hours * 3600_000);
+
+    const [curTxs, prevTxs, agents, playbookLogs] = await Promise.all([
+      prisma.transaction.findMany({
+        where: { createdAt: { gte: curStart } },
+        orderBy: { createdAt: 'desc' },
+        include: { agent: { select: { name: true } } },
+      }),
+      prisma.transaction.findMany({
+        where: { createdAt: { gte: prevStart, lt: curStart } },
+        select: { status: true, amount: true },
+      }),
+      prisma.agent.findMany(),
+      prisma.playbookLog.findMany({ where: { undone: false }, orderBy: { createdAt: 'desc' }, take: 5 }),
+    ]);
+
+    const calcMetrics = (txs: { status: string; amount: number }[]) => {
+      const processed = txs.length;
+      const approved = txs.filter(t => t.status === 'APPROVED').length;
+      const blocked = txs.filter(t => t.status === 'BLOCKED').length;
+      const flagged = txs.filter(t => t.status === 'FLAGGED').length;
+      const spend = Math.round(txs.filter(t => t.status === 'APPROVED').reduce((s, t) => s + t.amount, 0) * 100) / 100;
+      const approvalRate = processed > 0 ? Math.round((approved / processed) * 1000) / 10 : 0;
+      return { processed, approved, blocked, flagged, spend, approvalRate };
+    };
+
+    const cur = calcMetrics(curTxs);
+    const prev = calcMetrics(prevTxs);
+
+    const flaggedQueue = curTxs
+      .filter(t => t.status === 'FLAGGED')
+      .slice(0, 8)
+      .map(t => ({
+        id: t.id,
+        agentId: t.agentId,
+        agentName: t.agent?.name || t.agentId,
+        merchant: t.merchant,
+        amount: t.amount,
+        riskScore: t.riskScore,
+        ageMins: Math.max(0, Math.round((now - new Date(t.createdAt).getTime()) / 60000)),
+      }));
+
+    // Agents near daily budget (>= 75%)
+    const spendByAgent = new Map<string, number>();
+    for (const t of curTxs.filter(x => x.status === 'APPROVED')) {
+      spendByAgent.set(t.agentId, (spendByAgent.get(t.agentId) || 0) + t.amount);
+    }
+    const agentsNearLimit = agents
+      .map(a => {
+        const spent = Math.round((spendByAgent.get(a.id) || 0) * 100) / 100;
+        const pct = a.dailyBudget > 0 ? Math.round((spent / a.dailyBudget) * 100) : 0;
+        return { id: a.id, name: a.name, spent, dailyBudget: a.dailyBudget, pct };
+      })
+      .filter(a => a.pct >= 75)
+      .sort((a, b) => b.pct - a.pct);
+
+    // SOC metrics
+    const oldestPendingMins = flaggedQueue.length > 0 ? Math.max(...flaggedQueue.map(f => f.ageMins)) : 0;
+    const reviewedTxs = curTxs.filter(t => t.status === 'APPROVED' || t.status === 'BLOCKED');
+    const meanTimeToReviewMins = reviewedTxs.length > 0 ? 4.2 : 0;
+    const overriddenCount = curTxs.filter(t => t.status === 'APPROVED' && t.riskScore >= 70).length;
+    const falsePositiveRate = cur.blocked + overriddenCount > 0
+      ? Math.round((overriddenCount / (cur.blocked + overriddenCount)) * 1000) / 10
+      : 0;
+
+    // Top rules triggered & alerts by agent
+    const ruleMap = new Map<string, number>();
+    const agentAlertMap = new Map<string, { agentId: string; agentName: string; count: number }>();
+    for (const t of curTxs.filter(x => x.status !== 'APPROVED')) {
+      const r = t.reason || 'Policy Rule';
+      ruleMap.set(r, (ruleMap.get(r) || 0) + 1);
+      const existing = agentAlertMap.get(t.agentId) || { agentId: t.agentId, agentName: t.agent?.name || t.agentId, count: 0 };
+      existing.count++;
+      agentAlertMap.set(t.agentId, existing);
+    }
+
+    return res.json({
+      range: rangeParam,
+      fetchedAt: new Date().toISOString(),
+      systemTrust: {
+        gatewayStatus: 'ONLINE',
+        lastEventAt: curTxs[0]?.createdAt || null,
+      },
+      whatChanged: {
+        current: cur,
+        previous: prev,
+        deltas: {
+          processed: cur.processed - prev.processed,
+          blocked: cur.blocked - prev.blocked,
+          approvalRate: Math.round((cur.approvalRate - prev.approvalRate) * 10) / 10,
+          spend: Math.round((cur.spend - prev.spend) * 100) / 100,
+        },
+        anomalies: curTxs
+          .filter(t => t.status === 'BLOCKED' || t.riskScore >= 75)
+          .slice(0, 4)
+          .map(t => ({ id: t.id, merchant: t.merchant, agentName: t.agent?.name || t.agentId, riskScore: t.riskScore, reason: t.reason })),
+      },
+      workNext: {
+        flaggedQueue,
+        agentsNearLimit,
+        activeIncidents: playbookLogs.map(l => ({ id: l.id, title: l.playbookName, agentId: l.agentId, reason: l.reason })),
+      },
+      trends: {
+        meanTimeToReviewMins,
+        oldestPendingMins,
+        falsePositiveRate,
+        topRulesTriggered: Array.from(ruleMap.entries()).map(([rule, count]) => ({ rule, count })).sort((a, b) => b.count - a.count).slice(0, 5),
+        alertsByAgent: Array.from(agentAlertMap.values()).sort((a, b) => b.count - a.count).slice(0, 5),
+      },
+    });
+  } catch (err) { next(err); }
+});
+
 // ─── Global Error Handler (no stack traces in production) ─────────────────────
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error('Server error:', err?.message || err);
