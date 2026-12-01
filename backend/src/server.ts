@@ -59,6 +59,7 @@ import {
 import { DEFAULT_PROGRAMMABLE_RULES, ProgrammableRule } from './engine/ruleEngineV2';
 import { issueAgentMandate, getActiveAgentMandate } from './engine/mandates';
 import { runRedTeamSuite } from './engine/redTeam';
+import { computeAgentBaseline, computeVelocityWindows } from './engine/riskScoringV2';
 
 // Helper to construct realistic rule results for historical / seeded rows
 function buildRuleResultsFallback(t: { amount: number; merchant: string; agentId: string; status: string; reason: string; riskScore: number | null }) {
@@ -1644,10 +1645,21 @@ app.get('/api/agents/:id', async (req, res, next) => {
       ruleHits[r] = (ruleHits[r] || 0) + 1;
     }
 
+    // Behavioral baseline & velocity windows (30d)
+    const since30d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const history30d = await prisma.transaction.findMany({
+      where: { agentId: id, createdAt: { gte: since30d } },
+      select: { amount: true, merchant: true, createdAt: true, domain: true },
+    });
+    const baseline = computeAgentBaseline(history30d);
+    const velocity = computeVelocityWindows(history30d);
+
     return res.json({
       ...agent,
       stats24h: { spend24h: Math.round(spend24h * 100) / 100, approved, blocked, flagged, total, approvalRate },
       ruleHits: Object.entries(ruleHits).map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count),
+      baseline,
+      velocity,
       transactions: allTxs
     });
   } catch (err) { next(err); }

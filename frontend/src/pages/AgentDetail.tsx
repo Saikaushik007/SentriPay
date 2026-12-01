@@ -185,6 +185,34 @@ export default function AgentDetail() {
         <MandateCard agentId={data.id} />
       </div>
 
+      {/* Behavioral Baseline & Velocity */}
+      {(data as any).baseline && (data as any).velocity && (
+        <div style={{ background: 'white', border: '1px solid #E4E4E7', borderRadius: 20, padding: 20, marginBottom: 24 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
+            <h3 style={{ fontFamily: 'Outfit, sans-serif', fontWeight: 700, fontSize: 15, margin: 0 }}>
+              Behavioral Baseline &amp; Velocity (30d)
+            </h3>
+            <span style={{ fontSize: 12, fontFamily: 'monospace', color: '#71717A' }}>
+              Median: ${(data as any).baseline.medianAmount} · P90: ${(data as any).baseline.p90Amount} · {(data as any).baseline.sampleSize} txs
+            </span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 12 }}>
+            {[
+              { label: '1h Window', w: (data as any).velocity.w1h },
+              { label: '6h Window', w: (data as any).velocity.w6h },
+              { label: '24h Window', w: (data as any).velocity.w24h },
+              { label: '7d Window', w: (data as any).velocity.w7d },
+            ].map(item => (
+              <div key={item.label} style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 12, padding: 12 }}>
+                <div style={{ fontSize: 11, color: '#64748B', fontWeight: 600 }}>{item.label}</div>
+                <div style={{ fontSize: 18, fontWeight: 700, color: '#0F172A', marginTop: 4 }}>${item.w.spend}</div>
+                <div style={{ fontSize: 11, color: '#64748B', fontFamily: 'monospace' }}>{item.w.count} tx(s)</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Grid: Spend chart + Rule hits */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 20, marginBottom: 24 }}>
         {/* 24h spend chart */}
