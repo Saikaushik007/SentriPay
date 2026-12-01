@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const BASE_URL = 'http://localhost:5173';
-const SCREENSHOT_DIR = path.resolve('..', 'docs', 'ui-polish-2');
+const SCREENSHOT_DIR = path.resolve('..', 'docs', 'guard-v2');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
 const ROUTES = [
@@ -16,6 +16,8 @@ const ROUTES = [
   { name: 'policies', path: '/policies' },
   { name: 'merchants', path: '/merchants' },
   { name: 'analytics', path: '/analytics' },
+  { name: 'red-team', path: '/red-team' },
+  { name: 'posture', path: '/posture' },
   { name: 'alerts', path: '/alerts' },
   { name: 'integrate', path: '/integrate' },
   { name: 'settings', path: '/settings' },
