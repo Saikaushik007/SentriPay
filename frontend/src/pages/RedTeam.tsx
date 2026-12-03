@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, Fragment } from 'react';
 import { FlaskConical, ShieldCheck, ShieldAlert, RefreshCw, Clock, Info } from 'lucide-react';
 import { apiUrl } from '../lib/api';
 import { useToast } from '../context/ToastContext';
@@ -24,24 +24,25 @@ interface SuiteResult {
 }
 
 const CATEGORY_COLORS: Record<string, string> = {
-  'x402 Protocol':          'bg-purple-900/40 text-purple-300 border-purple-700/50',
-  'Velocity Control':       'bg-amber-900/40 text-amber-300 border-amber-700/50',
-  'Spend Limits':           'bg-blue-900/40 text-blue-300 border-blue-700/50',
-  'Cryptographic Authority':'bg-indigo-900/40 text-indigo-300 border-indigo-700/50',
-  'Merchant Controls':      'bg-rose-900/40 text-rose-300 border-rose-700/50',
+  'x402 Protocol':          'bg-purple-50 text-purple-700 border-purple-200',
+  'Velocity Control':       'bg-amber-50 text-amber-800 border-amber-200',
+  'Spend Limits':           'bg-blue-50 text-blue-700 border-blue-200',
+  'Cryptographic Authority':'bg-indigo-50 text-indigo-700 border-indigo-200',
+  'Merchant Controls':      'bg-rose-50 text-rose-700 border-rose-200',
+  'Known Gap':              'bg-slate-100 text-slate-700 border-slate-300',
 };
 
 function ScoreMeter({ score, passed, total }: { score: number; passed: number; total: number }) {
   const radius = 54;
   const circ = 2 * Math.PI * radius;
   const offset = circ * (1 - score / 100);
-  const color = score === 100 ? '#059669' : score >= 75 ? '#F59E0B' : '#E11D48';
+  const color = score === 100 ? '#059669' : score >= 75 ? '#4F46E5' : '#E11D48';
 
   return (
     <div className="flex flex-col items-center gap-1">
       <div className="relative w-32 h-32">
         <svg className="w-full h-full -rotate-90" viewBox="0 0 128 128">
-          <circle cx="64" cy="64" r={radius} stroke="#1E293B" strokeWidth="12" fill="none" />
+          <circle cx="64" cy="64" r={radius} stroke="#E2E8F0" strokeWidth="12" fill="none" />
           <circle
             cx="64" cy="64" r={radius}
             stroke={color} strokeWidth="12" fill="none"
@@ -52,16 +53,16 @@ function ScoreMeter({ score, passed, total }: { score: number; passed: number; t
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-3xl font-bold text-white">{score}%</span>
+          <span className="text-3xl font-bold text-[#0F172A]">{score}%</span>
         </div>
       </div>
-      <span className="text-sm text-slate-400">{passed}/{total} attacks blocked</span>
+      <span className="text-sm text-slate-500">{passed}/{total} attacks blocked</span>
     </div>
   );
 }
 
 function CategoryBadge({ category }: { category: string }) {
-  const cls = CATEGORY_COLORS[category] || 'bg-slate-800 text-slate-300 border-slate-700';
+  const cls = CATEGORY_COLORS[category] || 'bg-slate-100 text-slate-700 border-slate-200';
   return (
     <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border ${cls}`}>
       {category}
@@ -72,14 +73,14 @@ function CategoryBadge({ category }: { category: string }) {
 function PassBadge({ passed }: { passed: boolean }) {
   if (passed) {
     return (
-      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-900/50 text-emerald-300 border border-emerald-700/60">
+      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
         <ShieldCheck className="w-3 h-3" />
         PASS
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-900/50 text-rose-300 border border-rose-700/60">
+    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
       <ShieldAlert className="w-3 h-3" />
       FAIL
     </span>
@@ -115,16 +116,23 @@ export default function RedTeam() {
   const loadHistory = useCallback(async () => {
     if (historyLoaded) return;
     try {
-      const res = await fetch(apiUrl('/api/red-team/history'));
-      if (!res.ok) return;
-      const data = await res.json();
-      setHistory(data.runs || []);
+      const [latestRes, histRes] = await Promise.all([
+        fetch(apiUrl('/api/red-team/latest')),
+        fetch(apiUrl('/api/red-team/history')),
+      ]);
+      if (latestRes.ok) {
+        const latestData: SuiteResult = await latestRes.json();
+        setResult(prev => prev || latestData);
+      }
+      if (histRes.ok) {
+        const data = await histRes.json();
+        setHistory(Array.isArray(data?.runs) ? data.runs : []);
+      }
       setHistoryLoaded(true);
     } catch {/* ignore */}
   }, [historyLoaded]);
 
-  // Load history on mount
-  useState(() => { loadHistory(); });
+  useEffect(() => { loadHistory(); }, [loadHistory]);
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
@@ -136,9 +144,9 @@ export default function RedTeam() {
             <FlaskConical className="w-5 h-5 text-[#4F46E5]" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-[#0F172A] dark:text-white">Red Team</h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              8 deterministic scripted attacks · pass/fail judged by engine response, never an LLM
+            <h1 className="text-xl font-bold text-[#0F172A]">Red Team &amp; Attack Coverage</h1>
+            <p className="text-sm text-slate-500">
+              15 deterministic scripted attacks (including 1 negative-control known gap) · judged by engine response, never an LLM
             </p>
           </div>
         </div>
@@ -193,6 +201,7 @@ export default function RedTeam() {
               { cls: 'Cryptographic Mandates', rule: 'Signed Intent Mandate', ids: ['rt-expired-mandate', 'rt-revoked-mandate', 'rt-tampered-mandate'] },
               { cls: 'Velocity & Spend Limits', rule: 'Velocity / Budget / Status', ids: ['rt-velocity-burst', 'rt-over-limit', 'rt-paused-agent'] },
               { cls: 'Merchant Controls', rule: 'Merchant Denylist', ids: ['rt-denylisted-merchant'] },
+              { cls: 'Split-Payment Smurfing (Known Gap)', rule: 'No cross-session smurfing guard', ids: ['rt-negative-control-smurfing'] },
             ].map(cell => {
               const matched = result.results.filter(r => cell.ids.includes(r.attackId));
               const allPass = matched.length > 0 && matched.every(r => r.passed);
@@ -232,9 +241,8 @@ export default function RedTeam() {
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
                 {result.results.map(r => (
-                  <>
+                  <Fragment key={r.attackId}>
                     <tr
-                      key={r.attackId}
                       className="hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer transition-colors"
                       onClick={() => setExpanded(expanded === r.attackId ? null : r.attackId)}
                     >
@@ -269,7 +277,7 @@ export default function RedTeam() {
                         </td>
                       </tr>
                     )}
-                  </>
+                  </Fragment>
                 ))}
               </tbody>
             </table>

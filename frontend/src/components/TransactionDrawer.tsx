@@ -1,8 +1,9 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   X, AlertTriangle, ShieldCheck, 
-  Copy, Check, Bot, Store, Code
+  Copy, Check, Bot, Store, Code, SlidersHorizontal
 } from 'lucide-react';
 
 export interface RuleEvaluation {
@@ -161,7 +162,13 @@ export default function TransactionDrawer({ transaction, onClose }: TransactionD
                   </div>
                   <div className="min-w-0">
                     <div className="text-[11px] text-gray-400 font-medium">Merchant</div>
-                    <div className="text-sm font-semibold text-gray-800 truncate">{transaction.merchant}</div>
+                    <Link
+                      to={`/merchants/${encodeURIComponent(transaction.merchant)}`}
+                      onClick={onClose}
+                      className="text-sm font-semibold text-[#4F46E5] hover:underline truncate block"
+                    >
+                      {transaction.merchant}
+                    </Link>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -170,7 +177,13 @@ export default function TransactionDrawer({ transaction, onClose }: TransactionD
                   </div>
                   <div className="min-w-0">
                     <div className="text-[11px] text-gray-400 font-medium">AI Agent</div>
-                    <div className="text-sm font-mono font-semibold text-gray-800 truncate">{transaction.agentId}</div>
+                    <Link
+                      to={`/agents/${transaction.agentId}`}
+                      onClick={onClose}
+                      className="text-sm font-mono font-semibold text-[#4F46E5] hover:underline truncate block"
+                    >
+                      {transaction.agentId}
+                    </Link>
                   </div>
                 </div>
               </div>
@@ -196,9 +209,21 @@ export default function TransactionDrawer({ transaction, onClose }: TransactionD
               )}
 
               {/* Main Decision Reason */}
-              <div className="mt-3 text-xs leading-relaxed font-medium p-3 rounded-xl bg-white/60 border border-gray-200/60" style={{ color: '#374151' }}>
-                <span className="font-bold text-gray-900">Decision Reason: </span>
-                {transaction.reason}
+              <div className="mt-3 text-xs leading-relaxed font-medium p-3 rounded-xl bg-white/60 border border-gray-200/60 flex items-center justify-between gap-3 flex-wrap" style={{ color: '#374151' }}>
+                <div>
+                  <span className="font-bold text-gray-900">Decision Reason: </span>
+                  {transaction.reason}
+                </div>
+                {transaction.status !== 'APPROVED' && (
+                  <Link
+                    to="/policies"
+                    onClick={onClose}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#4F46E5]/10 text-[#4F46E5] hover:bg-[#4F46E5]/20 font-semibold text-xs shrink-0"
+                  >
+                    <SlidersHorizontal size={12} />
+                    Mute or tune this rule
+                  </Link>
+                )}
               </div>
             </div>
 

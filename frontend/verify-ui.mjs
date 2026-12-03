@@ -15,6 +15,7 @@ const ROUTES = [
   { name: 'agent-detail', path: '/agents/agent-alpha-001' },
   { name: 'policies', path: '/policies' },
   { name: 'merchants', path: '/merchants' },
+  { name: 'merchant-detail', path: '/merchants/OpenAI%20API' },
   { name: 'analytics', path: '/analytics' },
   { name: 'red-team', path: '/red-team' },
   { name: 'posture', path: '/posture' },

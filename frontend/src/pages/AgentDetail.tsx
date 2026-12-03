@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowLeft, ShieldCheck, ShieldAlert, Pause, Play, DollarSign, Activity, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { apiUrl } from '../lib/api';
 import { useTimeRange } from '../context/TimeRangeContext';
 import MandateCard from '../components/MandateCard';
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine
 } from 'recharts';
 
 type AgentTx = {
@@ -225,6 +225,12 @@ export default function AgentDetail() {
               <XAxis dataKey="hour" tick={{ fontSize: 9, fontFamily: 'monospace', fill: '#A1A1AA' }} tickLine={false} axisLine={false} interval={3} />
               <YAxis tick={{ fontSize: 9, fontFamily: 'monospace', fill: '#A1A1AA' }} tickLine={false} axisLine={false} tickFormatter={v => `$${v}`} />
               <Tooltip contentStyle={{ borderRadius: 10, fontSize: 12, fontFamily: 'monospace' }} formatter={(v: any) => [`$${v}`, 'Spend']} />
+              {(data as any).baseline?.medianAmount > 0 && (
+                <ReferenceLine y={(data as any).baseline.medianAmount} stroke="#059669" strokeDasharray="4 4" label={{ value: 'Median', position: 'insideTopRight', fontSize: 9, fill: '#059669' }} />
+              )}
+              {(data as any).baseline?.p90Amount > 0 && (
+                <ReferenceLine y={(data as any).baseline.p90Amount} stroke="#F59E0B" strokeDasharray="3 3" label={{ value: 'P90', position: 'insideTopRight', fontSize: 9, fill: '#D97706' }} />
+              )}
               <Bar dataKey="spend" fill="#7C3AED" radius={[4, 4, 0, 0]} opacity={0.85} />
             </BarChart>
           </ResponsiveContainer>
@@ -273,7 +279,9 @@ export default function AgentDetail() {
                   onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = '#FAFAFA'; }}
                   onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = 'transparent'; }}>
                   <td style={{ padding: '10px 14px', fontSize: 12, fontFamily: 'monospace', color: '#71717A', whiteSpace: 'nowrap' }}>{new Date(tx.createdAt).toLocaleTimeString()}</td>
-                  <td style={{ padding: '10px 14px', fontSize: 13, fontWeight: 600, color: '#18181B', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tx.merchant}</td>
+                  <td style={{ padding: '10px 14px', fontSize: 13, fontWeight: 600, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <Link to={`/merchants/${encodeURIComponent(tx.merchant)}`} style={{ color: '#4F46E5', textDecoration: 'none' }}>{tx.merchant}</Link>
+                  </td>
                   <td style={{ padding: '10px 14px', fontSize: 13, fontFamily: 'monospace', fontWeight: 700, color: '#18181B' }}>${tx.amount.toFixed(2)}</td>
                   <td style={{ padding: '10px 14px' }}><TxStatusBadge status={tx.status} /></td>
                   <td style={{ padding: '10px 14px', fontSize: 12, fontFamily: 'monospace', color: (tx.riskScore ?? 0) > 70 ? '#E11D48' : '#71717A' }}>{tx.riskScore ?? '—'}</td>

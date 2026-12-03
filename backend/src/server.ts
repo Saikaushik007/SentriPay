@@ -317,6 +317,10 @@ app.get('/api/transactions', async (req, res) => {
 });
 
 // ─── Review Queue ─────────────────────────────────────────────────────────────
+const reviewAssignments = new Map<string, string>();
+const escalatedTxIds = new Set<string>();
+const decisionDurationsSec: number[] = [];
+
 app.get('/api/review-queue', async (_req, res) => {
   const pending = await prisma.transaction.findMany({
     where: {
@@ -326,16 +330,40 @@ app.get('/api/review-queue', async (_req, res) => {
   });
 
   const enriched = pending.map(tx => {
-    if (!tx.ruleResults) {
-      return {
-        ...tx,
-        ruleResults: buildRuleResultsFallback(tx as any)
-      };
-    }
-    return tx;
+    const msState = multiSigApprovals.get(tx.id);
+    const base = !tx.ruleResults
+      ? { ...tx, ruleResults: buildRuleResultsFallback(tx as any) }
+      : tx;
+    return {
+      ...base,
+      assignedTo: reviewAssignments.get(tx.id) || null,
+      escalated: escalatedTxIds.has(tx.id),
+      approvers: msState?.approvers || [],
+      requiredApprovers: tx.amount >= 300 ? 2 : 1,
+    };
   });
 
   return res.json(enriched);
+});
+
+app.get('/api/review-queue/stats', async (_req, res) => {
+  const avgSec = decisionDurationsSec.length > 0
+    ? Math.round(decisionDurationsSec.reduce((a, b) => a + b, 0) / decisionDurationsSec.length)
+    : 0;
+  return res.json({
+    decidedCount: decisionDurationsSec.length,
+    avgDecisionSeconds: avgSec,
+    avgDecisionMins: Math.round((avgSec / 60) * 10) / 10,
+    escalatedCount: escalatedTxIds.size,
+    assignedCount: reviewAssignments.size,
+  });
+});
+
+app.post('/api/transactions/:id/assign', async (req, res) => {
+  const { id } = req.params;
+  const assignee = (req.body?.assignee && String(req.body.assignee).trim()) || 'Compliance Officer';
+  reviewAssignments.set(id, assignee);
+  return res.json({ id, assignedTo: assignee });
 });
 
 // Stage 5: In-memory store for Multi-Signature Approval tracking on large payments (> $300)
@@ -346,8 +374,8 @@ app.post('/api/transactions/:id/review', async (req, res) => {
   const { id } = req.params;
   const { action, reviewer, note } = req.body;
 
-  if (!['APPROVE', 'REJECT'].includes(action)) {
-    return res.status(400).json({ error: 'Action must be APPROVE or REJECT' });
+  if (!['APPROVE', 'REJECT', 'ESCALATE'].includes(action)) {
+    return res.status(400).json({ error: 'Action must be APPROVE, REJECT, or ESCALATE' });
   }
 
   const tx = await prisma.transaction.findUnique({ where: { id } });
@@ -356,6 +384,29 @@ app.post('/api/transactions/:id/review', async (req, res) => {
   }
 
   const currentReviewer = (reviewer && String(reviewer).trim()) || 'Security Operator';
+
+  if (action === 'ESCALATE') {
+    escalatedTxIds.add(id);
+    reviewAssignments.set(id, 'Senior Fraud Lead');
+    const escReason = note ? `[ESCALATED by ${currentReviewer}: ${note}] ${tx.reason}` : `[ESCALATED by ${currentReviewer}] ${tx.reason}`;
+    const escTx = await prisma.transaction.update({
+      where: { id },
+      data: { reason: escReason },
+    });
+    await prisma.policyHistory.create({
+      data: {
+        action: 'TRANSACTION_ESCALATED',
+        detail: `Tx ${id.slice(0, 8)} ($${tx.amount.toFixed(2)} to ${tx.merchant}) escalated by ${currentReviewer}${note ? `: ${note}` : ''}`,
+      },
+    });
+    io.emit('transaction_updated', escTx);
+    return res.json({ success: true, escalated: true, transaction: escTx });
+  }
+
+  const decisionSec = Math.max(1, Math.round((Date.now() - new Date(tx.createdAt).getTime()) / 1000));
+  decisionDurationsSec.push(decisionSec);
+  escalatedTxIds.delete(id);
+  reviewAssignments.delete(id);
   const LARGE_PAYMENT_THRESHOLD = 300;
 
   // Two-Approver Rule for Large Payments:
@@ -1571,6 +1622,14 @@ app.post('/api/agents/:id/mandate/rotate', async (req, res, next) => {
 });
 
 // ─── Red Team Deterministic Attack Suite ────────────────────────────────────
+app.get('/api/red-team/latest', async (_req, res, next) => {
+  try {
+    return res.json(runRedTeamSuite());
+  } catch (err) {
+    next(err);
+  }
+});
+
 app.post('/api/red-team/run', async (req, res, next) => {
   try {
     const suite = runRedTeamSuite();
@@ -2165,7 +2224,7 @@ app.get('/api/merchants/:name', async (req, res, next) => {
       prisma.policyConfig.findFirst(),
     ]);
 
-    const denylist: string[] = policy ? JSON.parse(policy.denylist || '[]') : [];
+    const denylist: string[] = Array.isArray(policy?.denylist) ? policy.denylist : [];
     const isDenylisted = denylist.some(d => d.toLowerCase() === merchantName.toLowerCase());
     const approved = txs.filter(t => t.status === 'APPROVED');
     const blocked = txs.filter(t => t.status === 'BLOCKED');
@@ -2199,14 +2258,14 @@ app.post('/api/merchants/:name/denylist', async (req, res, next) => {
     const merchantName = decodeURIComponent(req.params.name);
     const policy = await prisma.policyConfig.findFirst();
     if (!policy) return res.status(404).json({ error: 'Policy config not found' });
-    const denylist: string[] = JSON.parse(policy.denylist || '[]');
+    const denylist: string[] = Array.isArray(policy.denylist) ? policy.denylist : [];
     const exists = denylist.some(d => d.toLowerCase() === merchantName.toLowerCase());
     const updatedList = exists
       ? denylist.filter(d => d.toLowerCase() !== merchantName.toLowerCase())
       : [...denylist, merchantName];
     await prisma.policyConfig.update({
       where: { id: policy.id },
-      data: { denylist: JSON.stringify(updatedList) },
+      data: { denylist: updatedList },
     });
     await appendAuditChain('operator', exists ? 'REMOVE_DENYLIST' : 'ADD_DENYLIST', merchantName, `${exists ? 'Removed' : 'Added'} ${merchantName} on global denylist`);
     return res.json({ isDenylisted: !exists, denylist: updatedList });

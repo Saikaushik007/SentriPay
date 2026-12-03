@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { RefreshCw, Ban } from 'lucide-react';
 import { apiUrl, socket } from '../lib/api';
 import { useTimeRange } from '../context/TimeRangeContext';
@@ -124,7 +125,11 @@ export default function MerchantInsights() {
               ) : (
                 merchants.map(m => (
                   <tr key={m.merchant} className="hover:bg-[#F6F7FB] transition-colors">
-                    <td className="py-3 px-4 font-medium text-[#0F172A]">{m.merchant}</td>
+                    <td className="py-3 px-4 font-medium text-[#0F172A]">
+                      <Link to={`/merchants/${encodeURIComponent(m.merchant)}`} className="text-[#4F46E5] hover:underline">
+                        {m.merchant}
+                      </Link>
+                    </td>
                     <td className="py-3 px-4 text-right font-mono-num font-semibold text-[#0F172A]">
                       {formatCurrency(m.totalSpend)}
                     </td>

@@ -33,3 +33,10 @@ yarn-debug.log*
 yarn-error.log*
 *.log
 skills-lock.json
+
+# Verification screenshots
+docs/redesign-screenshots/
+docs/ui-polish/
+docs/ui-polish-2/
+docs/guard-v2/
+docs/soc-ui/

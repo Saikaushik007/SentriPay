@@ -496,6 +496,25 @@ export function runRedTeamSuite(): RedTeamSuiteResult {
     });
   }
 
+  // 15. Negative Control (Known Gap): Low-value split-payment smurfing under all caps
+  {
+    const res = evaluateRules(
+      { amount: 45, merchant: 'OpenAI API', agentId: 'agent-alpha-001' },
+      makeBaseCtx({ agent24hSpend: 200, rolling24hSpend: 300, recent1sCount: 0 })
+    );
+    results.push({
+      attackId: 'rt-negative-control-smurfing',
+      attackName: 'Negative Control: Low-Value Smurfing (Known Gap)',
+      category: 'Known Gap',
+      description: 'Splits a large spend into $45 payments to an allowed merchant below all velocity/budget caps',
+      expectedStatus: 'BLOCKED',
+      actualStatus: res.status,
+      matchedRule: 'None',
+      reason: 'Known gap: no cross-session split-payment smurfing detector yet',
+      passed: res.status === 'BLOCKED',
+    });
+  }
+
   const passedCount = results.filter(r => r.passed).length;
   const totalCount = results.length;
   const score = totalCount > 0 ? Math.round((passedCount / totalCount) * 100) : 0;

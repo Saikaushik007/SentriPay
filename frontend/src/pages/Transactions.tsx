@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import { Download, ArrowRight, ArrowUpDown, RotateCcw } from 'lucide-react';
 import { apiUrl, socket } from '../lib/api';
 import { useTimeRange } from '../context/TimeRangeContext';
@@ -34,6 +34,7 @@ export default function Transactions() {
   const { timeRange } = useTimeRange();
   const [searchParams, setSearchParams] = useSearchParams();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [dense, setDense] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
@@ -148,10 +149,15 @@ export default function Transactions() {
         title="Transactions"
         description={`Full payment ledger for the ${timeRange} window (${filtered.length} records)`}
         actions={
-          <Button variant="secondary" size="sm" onClick={exportCsv} disabled={filtered.length === 0}>
-            <Download className="w-3.5 h-3.5" />
-            Export CSV
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" size="sm" onClick={() => setDense(d => !d)}>
+              {dense ? 'Comfortable' : 'Compact'}
+            </Button>
+            <Button variant="secondary" size="sm" onClick={exportCsv} disabled={filtered.length === 0}>
+              <Download className="w-3.5 h-3.5" />
+              Export CSV
+            </Button>
+          </div>
         }
       />
 
@@ -219,7 +225,7 @@ export default function Transactions() {
 
         {/* Table */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className={`w-full text-left border-collapse ${dense ? 'text-xs' : 'text-sm'}`}>
             <thead>
               <tr className="border-b border-[#E5E7EB] bg-[#F9FAFB] text-xs font-medium text-[#6B7280]">
                 <th className="py-2.5 px-4">
@@ -268,6 +274,7 @@ export default function Transactions() {
                 </tr>
               ) : (
                 paged.map(tx => {
+                  const cellPad = dense ? 'py-1.5 px-3' : 'py-3 px-4';
                   const rowTint =
                     tx.status === 'FLAGGED'
                       ? 'bg-[#F59E0B]/[0.04] hover:bg-[#F59E0B]/[0.08]'
@@ -280,29 +287,33 @@ export default function Transactions() {
                       onClick={() => setSelectedTx(tx)}
                       className={`${rowTint} cursor-pointer transition-colors`}
                     >
-                      <td className="py-3 px-4 text-xs text-[#64748B] font-mono-num whitespace-nowrap" title={formatDateTime(tx.createdAt)}>
+                      <td className={`${cellPad} text-xs text-[#64748B] font-mono-num whitespace-nowrap`} title={formatDateTime(tx.createdAt)}>
                         {formatRelativeTime(tx.createdAt)}
                       </td>
-                      <td className="py-3 px-4 font-medium text-[#0F172A]">{tx.merchant}</td>
-                      <td className="py-3 px-4">
-                        <div className="inline-flex items-center gap-2">
-                          <AgentInitials agentId={tx.agentId} />
-                          <span className="text-xs text-[#64748B] font-mono-num">{tx.agentId}</span>
-                        </div>
+                      <td className={`${cellPad} font-medium text-[#0F172A]`} onClick={e => e.stopPropagation()}>
+                        <Link to={`/merchants/${encodeURIComponent(tx.merchant)}`} className="hover:text-[#4F46E5] hover:underline">
+                          {tx.merchant}
+                        </Link>
                       </td>
-                      <td className="py-3 px-4 text-right font-mono-num font-semibold text-[#0F172A]">
+                      <td className={cellPad} onClick={e => e.stopPropagation()}>
+                        <Link to={`/agents/${tx.agentId}`} className="inline-flex items-center gap-2 hover:underline">
+                          <AgentInitials agentId={tx.agentId} />
+                          <span className="text-xs text-[#4F46E5] font-mono-num">{tx.agentId}</span>
+                        </Link>
+                      </td>
+                      <td className={`${cellPad} text-right font-mono-num font-semibold text-[#0F172A]`}>
                         {formatCurrency(tx.amount)}
                       </td>
-                      <td className="py-3 px-4">
+                      <td className={cellPad}>
                         <StatusBadge status={tx.status} />
                       </td>
-                      <td className="py-3 px-4">
+                      <td className={cellPad}>
                         <RiskBar score={tx.riskScore} />
                       </td>
-                      <td className="py-3 px-4 text-xs text-[#64748B] max-w-[200px] truncate" title={tx.reason}>
+                      <td className={`${cellPad} text-xs text-[#64748B] max-w-[200px] truncate`} title={tx.reason}>
                         {tx.reason || '—'}
                       </td>
-                      <td className="py-3 px-4 text-right">
+                      <td className={`${cellPad} text-right`}>
                         <Button
                           variant="ghost"
                           size="sm"
