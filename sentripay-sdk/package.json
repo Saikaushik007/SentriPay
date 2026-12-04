@@ -1,0 +1,11 @@
+{
+  "name": "sentripay-sdk",
+  "version": "1.0.0",
+  "description": "SentriPay x402 Policy Guard SDK — guardedFetch for autonomous AI agents",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "test": "node --import tsx --test src/*.test.ts"
+  },
+  "keywords": ["x402", "ai-agents", "payments", "policy-guard", "sentripay"]
+}
