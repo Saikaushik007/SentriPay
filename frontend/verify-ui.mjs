@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const BASE_URL = 'http://localhost:5173';
-const SCREENSHOT_DIR = path.resolve('..', 'docs', 'soc-ui');
+const SCREENSHOT_DIR = path.resolve('..', 'docs', 'product-v3');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
 const ROUTES = [
@@ -18,9 +18,12 @@ const ROUTES = [
   { name: 'merchant-detail', path: '/merchants/OpenAI%20API' },
   { name: 'analytics', path: '/analytics' },
   { name: 'red-team', path: '/red-team' },
+  { name: 'incidents', path: '/incidents' },
   { name: 'posture', path: '/posture' },
   { name: 'alerts', path: '/alerts' },
   { name: 'integrate', path: '/integrate' },
+  { name: 'docs', path: '/docs' },
+  { name: 'login', path: '/login' },
   { name: 'settings', path: '/settings' },
 ];
 

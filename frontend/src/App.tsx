@@ -24,6 +24,9 @@ const AlertSettings = lazy(() => import('./pages/AlertSettings'));
 const Settings = lazy(() => import('./pages/Settings'));
 const RedTeam = lazy(() => import('./pages/RedTeam'));
 const Posture = lazy(() => import('./pages/Posture'));
+const Incidents = lazy(() => import('./pages/Incidents'));
+const Docs = lazy(() => import('./pages/Docs'));
+const Login = lazy(() => import('./pages/Login'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
 function PageFallback() {
@@ -125,6 +128,9 @@ function AnimatedRoutes() {
             <Route path="/settings" element={<ErrorBoundary label="Settings"><Settings /></ErrorBoundary>} />
             <Route path="/red-team" element={<ErrorBoundary label="RedTeam"><RedTeam /></ErrorBoundary>} />
             <Route path="/posture" element={<ErrorBoundary label="Posture"><Posture /></ErrorBoundary>} />
+            <Route path="/incidents" element={<ErrorBoundary label="Incidents"><Incidents /></ErrorBoundary>} />
+            <Route path="/docs" element={<ErrorBoundary label="Docs"><Docs /></ErrorBoundary>} />
+            <Route path="/login" element={<ErrorBoundary label="Login"><Login /></ErrorBoundary>} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>

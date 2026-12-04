@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Settings2, Save, Plus, X, Clock, Sliders, Lock, Layers } from 'lucide-react';
 import PolicySimulator from '../components/PolicySimulator';
+import PolicyAsCodeCard from '../components/PolicyAsCodeCard';
 import RuleBuilderV2 from '../components/RuleBuilderV2';
 import { apiUrl } from '../lib/api';
 import { useToast } from '../context/ToastContext';
@@ -447,6 +448,7 @@ export default function Policies() {
 
       {/* Policy Simulator */}
       <PolicySimulator />
+      <PolicyAsCodeCard onApplied={() => { fetch(apiUrl('/api/policies')).then(r => r.json()).then(d => { setPolicies(d); setDraft(d); }).catch(() => {}); }} />
 
       {/* Audit Trail */}
       <Card>

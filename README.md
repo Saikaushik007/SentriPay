@@ -1,205 +1,117 @@
-# SentriPay — Intelligent Policy Enforcement Gateway for Autonomous AI Payments
+# SentriPay — Autonomous AI Agent Payment Policy Guard (x402)
 
-[![Architecture: x402 Protocol Guard](https://img.shields.io/badge/Protocol-x402--v1-indigo)](https://github.com/Saikaushik007/SentriPay)
-[![Build Status: Passing](https://img.shields.io/badge/Build-Passing-emerald)](#)
-[![Database: Neon Postgres](https://img.shields.io/badge/Database-PostgreSQL-blue)](https://neon.tech)
-[![License: MIT](https://img.shields.io/badge/License-MIT-slate.svg)](LICENSE)
+SentriPay is a deterministic policy enforcement gateway that sits between autonomous AI agents and x402 payment settlement. Every payment intent is checked against programmable rules, x402 protocol guards, cryptographic Ed25519 Intent Mandates, and explainable behavioral risk scoring before settlement.
 
-SentriPay is a deterministic, sub-15ms spending guard that sits between autonomous AI agents and payment rails (including the HTTP 402 / x402 settlement protocol). It evaluates high-frequency transaction intents against real-time financial thresholds, velocity caps, merchant access lists, and composite risk models before funds ever settle.
-
----
-
-## 🏛️ System Architecture
+## Architecture
 
 ```mermaid
-sequenceDiagram
-    autonumber
-    actor Agent as Autonomous AI Agent
-    participant Gateway as SentriPay Policy Gateway
-    participant DB as Postgres Ledger & State
-    participant Reviewer as Security Operator
-    participant Protocol as x402 Settlement Rail
-
-    Agent->>Gateway: POST /api/payment-intent (Amount, Merchant, X-API-Key)
-    activate Gateway
-    Gateway->>DB: Fetch Active Policies, 24h Spend & Velocity
-    DB-->>Gateway: State Retrieved (<5ms)
-    
-    alt Paused Agent / Denylist / Over Limit / Velocity Breach
-        Gateway-->>Agent: HTTP 200 BLOCKED (Deterministic Reason)
-    else Composite Risk >= 80
-        Gateway->>DB: Store FLAGGED Transaction
-        Gateway-->>Reviewer: WebSocket Broadcast to Review Queue
-        Gateway-->>Agent: HTTP 200 FLAGGED (Held for Operator Authorization)
-        Reviewer->>Gateway: POST /api/transactions/:id/review (APPROVE)
-        Gateway->>Protocol: Dispatch x402 Settlement
-        Protocol-->>Gateway: Settlement ID (SXP-XXXX)
-    else Compliant Transaction
-        Gateway->>Protocol: Instant x402 Settlement
-        Protocol-->>Gateway: Settlement ID (SXP-XXXX)
-        Gateway->>DB: Record APPROVED in Ledger
-        Gateway-->>Agent: HTTP 200 APPROVED (Settlement Proof Header)
-    end
-    deactivate Gateway
+flowchart LR
+    A[Autonomous AI Agent\nsentripay-sdk guardedFetch] -->|HTTP 402 intercepted| B[SentriPay Gateway\nExpress + Prisma + Socket.io]
+    B --> C[Rule Engine v2\nAND/OR Versioned JSON]
+    B --> D[x402 Guards\nQuote-vs-Pay, Loop, Caps, Dupes]
+    B --> E[Ed25519 Mandates\nSigned Spend Authority]
+    B --> F[Risk Scoring v2\n30d Baseline + 1h/6h/24h/7d Velocity]
+    C & D & E & F -->|APPROVED| G[Settlement Adapter\nSimulated / Base Sepolia Testnet]
+    C & D & E & F -->|FLAGGED| H[Fraud Triage Queue\nMulti-sig + Required Notes]
+    C & D & E & F -->|BLOCKED| I[Playbooks & Incidents\nSHA-256 Audit Chain]
 ```
 
----
+## Quick Setup (Windows PowerShell)
 
-## 🛡️ Evaluated Enforcement Rules
-
-Every payment intent undergoes deterministic evaluation across 8 layered safety checks:
-
-| Rule | Enforcement Criteria | Outcome if Triggered |
-| :--- | :--- | :--- |
-| **0. Agent Status** | Agent must be `ACTIVE` in database registry | `BLOCKED` ("Agent paused") |
-| **0b. Agent Daily Budget** | Sum of agent's approved 24h spend + intent $\le$ Agent budget | `BLOCKED` ("Exceeds agent daily budget") |
-| **1. Merchant Denylist** | Target merchant must not match configured denylist entries | `BLOCKED` ("Merchant is on the denylist") |
-| **2. Merchant Allowlist** | When allowlist mode is enabled, merchant must be pre-approved | `BLOCKED` ("Merchant not on approved allowlist") |
-| **3. Per-Transaction Limit** | Single intent amount $\le$ `maxTxLimit` (default $1,000) | `BLOCKED` ("Exceeds per-transaction limit") |
-| **4. Velocity Frequency Cap** | Request count within rolling 1-second window $\le 3$ tx/s | `BLOCKED` ("Frequency cap exceeded") |
-| **5. Rolling 24h Network Budget** | Sum of all approved payments in last 24h + intent $\le$ Network budget | `BLOCKED` ("Exceeds rolling 24h budget") |
-| **5b. Category Spend Cap** | 24h category spend (Cloud, AI/LLM, Comms, Fintech) $\le$ Category cap | `BLOCKED` ("Exceeds 24h category cap") |
-| **6. Composite Risk Scoring** | Baseline risk (10) + Merchant verification (45) + Size assessment (25) | `FLAGGED` if score $\ge 80$ |
-
----
-
-## ⚙️ Environment Variables
-
-### Backend Configuration (`backend/.env` or Render)
-| Variable | Required | Default | Purpose |
-| :--- | :---: | :---: | :--- |
-| `DATABASE_URL` | **Yes** | &mdash; | PostgreSQL connection string (Neon or standard Postgres) |
-| `FRONTEND_URL` | Optional | `http://localhost:5173` | Allowed CORS origin for production dashboard |
-| `PORT` | Optional | `3001` | Server listening port |
-| `REQUIRE_API_KEY` | Optional | `false` | Enforces `X-API-Key` per agent when set to `true` |
-| `NODE_ENV` | Optional | `development` | When set to `production`, sanitizes error stack traces |
-
-### Frontend Configuration (`frontend/.env` or Vercel)
-| Variable | Required | Default | Purpose |
-| :--- | :---: | :---: | :--- |
-| `VITE_BACKEND_URL` | Optional | `""` (Vite Proxy) | Base URL of deployed backend gateway |
-
----
-
-## 🚀 Local Development Setup
-
-### 1. Prerequisites
-- **Node.js**: v18.0.0 or higher
-- **PostgreSQL**: Neon cloud instance or local database
-
-### 2. Clone and Install
-```bash
-git clone https://github.com/Saikaushik007/SentriPay.git
-cd SentriPay/agent-spend-policy-guard
-
-# Install backend dependencies
+```powershell
+# 1. Backend
 cd backend
 npm install
+npx prisma db push
 npx prisma generate
+npm run dev
 
-# Install frontend dependencies
-cd ../frontend
+# 2. Frontend (separate terminal)
+cd frontend
 npm install
-```
-
-### 3. Database Migration & Seed
-Create `backend/.env` with your Postgres URL:
-```env
-DATABASE_URL="postgresql://user:password@ep-host.neon.tech/neondb?sslmode=require"
-```
-Generate schema and run initial migration:
-```bash
-cd backend
-npx tsx src/scripts/migrateIndexes.ts
-```
-
-### 4. Start Development Servers
-In two separate terminals:
-
-```bash
-# Terminal 1: Backend (Port 3001)
-cd backend
 npm run dev
 
-# Terminal 2: Frontend (Port 5173)
-cd frontend
-npm run dev
-```
-Open [http://localhost:5173](http://localhost:5173) to view the live dashboard.
-
----
-
-## 🧪 Automated Unit Test Suite
-
-Run pure policy engine verification covering all 10 enforcement rules:
-```bash
-cd backend
-npm test
-```
-*Zero mock dependencies &mdash; runs in <2s with 100% pass rate.*
-
----
-
-## 🌐 Production Deployment
-
-### Option A: Render Backend (via Blueprint)
-1. Go to [dashboard.render.com](https://dashboard.render.com) &rarr; **New +** &rarr; **Blueprint**.
-2. Connect `https://github.com/Saikaushik007/SentriPay` on branch `main`.
-3. Fill in `DATABASE_URL` (Neon Postgres string) and click **Apply**.
-4. Note your Render URL (e.g., `https://sentripay-backend.onrender.com`).
-
-### Option B: Vercel Frontend (via Vercel CLI)
-```bash
-npx vercel login
-cd frontend
-npx vercel --prod -e VITE_BACKEND_URL="https://your-backend-url.onrender.com"
+# 3. Demo Traffic (optional)
+node demo-agent.js
 ```
 
----
+## Environment Variables
 
-## 📡 API Reference
+### Backend (`backend/.env` — never commit)
+| Variable | Required | Default | Description |
+| :--- | :---: | :--- | :--- |
+| `DATABASE_URL` | Yes | — | Direct Neon PostgreSQL connection string (`ep-...`) |
+| `PORT` | No | `3001` | Express API + Socket.io port |
+| `FRONTEND_URL` | No | `http://localhost:5173` | Allowed CORS origin |
+| `REQUIRE_API_KEY` | No | `false` | Enforce `X-API-Key` on `/api/payment-intent` |
+| `SETTLEMENT_MODE` | No | `simulated` | `simulated` or `testnet` (Base Sepolia) |
+| `SETTLEMENT_RPC_URL` | No | — | Base Sepolia JSON-RPC URL when `SETTLEMENT_MODE=testnet` |
 
-### 1. Submit Payment Intent
-`POST /api/payment-intent`
-```bash
-curl -X POST http://localhost:3001/api/payment-intent \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: sk_live_alpha_001_c8f92a" \
-  -d '{
-    "agentId": "agent-alpha-001",
-    "merchant": "AWS Compute",
-    "amount": 149.50
-  }'
+### Frontend (`frontend/.env`)
+| Variable | Required | Default | Description |
+| :--- | :---: | :--- | :--- |
+| `VITE_BACKEND_URL` | No | `http://localhost:3001` | Backend API base URL |
+
+## Agent SDK (`sentripay-sdk`)
+
+```ts
+import { createSentriPayClient } from './sentripay-sdk/src/index.ts';
+
+const client = createSentriPayClient({
+  gatewayUrl: 'http://localhost:3001',
+  agentId: 'agent-alpha-001',
+  apiKey: process.env.SENTRIPAY_API_KEY,
+});
+
+const res = await client.guardedFetch('https://api.openai.com/v1/chat/completions', {
+  idempotencyKey: 'task-42-step-1',
+  waitForReview: true,
+});
 ```
 
-### 2. Simulate Policy Evaluation (Dry-Run)
-`POST /api/simulate`
-*Evaluates rules without persisting transactions or issuing settlements.*
+Python example: see `sentripay-sdk/python/sentripay_sdk.py`.
 
-### 3. Protected x402 Protocol Resource
-`GET /api/x402/resource`
-*Returns HTTP 402 without payment proof; returns HTTP 200 with resource when `X-Payment-Proof` header is attached.*
+## Core API Reference
 
-### 4. System Health Check
-`GET /health`
-*Returns live status and verifies direct database connectivity.*
+Interactive OpenAPI 3.0 docs and try-it playground are built in at `/docs` (`GET /api/openapi.json`):
 
----
+- `GET /health` — Gateway & PostgreSQL connectivity check
+- `POST /api/payment-intent` — Evaluate & settle payment intent
+- `POST /api/simulate` — Dry-run policy evaluation (no DB write or settlement)
+- `GET /api/soc-dashboard?range=24h` — 4-band decision-first SOC metrics (MTTR, FP rate, deltas)
+- `GET /api/review-queue`, `POST /api/transactions/:id/review`, `POST /api/transactions/:id/assign` — Fraud triage queue
+- `GET /api/incidents`, `POST /api/incidents`, `PATCH /api/incidents/:id` — Grouped security incidents
+- `GET /api/policies/export?format=yaml|json`, `POST /api/policies/import`, `POST /api/policies/templates/:name/apply` — Policy-as-code
+- `POST /api/red-team/run`, `GET /api/red-team/latest` — 15 deterministic Red Team attacks (including negative-control gap)
+- `GET /api/posture`, `GET /api/audit-chain`, `POST /api/audit-chain/verify` — Security posture & SHA-256 audit chain
+- `GET /api/metrics` — Uptime and p50/p95/p99 decision latency
 
-## ⏱️ 2-Minute Judge Demo Script
+## Load Test Results (`backend/scripts/load-test.ts`)
 
-1. **Overview Dashboard** (`/dashboard`):
-   - Highlight live stat counters, the active Socket.io connection pill, and the x402 Sentinel architecture pipeline.
-2. **Demo Controls & Interactive Scenarios**:
-   - Click **"Runaway Spend"**: Watch a $3,500 intent get blocked immediately with a 24h budget breach notice.
-   - Click **"Denylisted Merchant"**: Watch dark web compute calls blocked with 100/100 risk score.
-   - Click **"Rapid Burst"**: Trigger 4 concurrent requests to demonstrate sub-second frequency rate-limiting.
-3. **Review Queue**:
-   - Inspect a flagged high-risk payment intent. Approve or reject it with an operator audit note and watch the WebSocket broadcast update the ledger in real time.
-4. **Agent Registry** (`/agents`):
-   - Toggle **Pause Agent** on `agent-alpha-001`. Run the "Paused Agent" scenario to prove execution is blocked.
-   - Edit the daily budget inline and show persistent Postgres synchronization.
-5. **Protocol Integration** (`/integrate`):
-   - Run the **Live x402 Autonomous Flow**: Watch the 3-step sequence animate from HTTP 402 challenge &rarr; SentriPay clearance &rarr; HTTP 200 resource unlock.
-6. **Compliance Audit**:
-   - Click **"Generate Report"** and export the audit ledger as **CSV** or formatted **PDF**.
+Measured locally against cloud Neon PostgreSQL (`50` requests, concurrency `10` on `POST /api/simulate`):
+
+- **Total Requests:** `50` (`50` OK, `0` failed)
+- **Duration:** `19.27s` (`2.6 req/s`)
+- **Latency:** `p50 = 3,113 ms`, `p95 = 6,387 ms`, `p99 = 6,665 ms` *(bound by remote Neon RTT; in-memory policy evaluation itself is < 2ms)*
+
+## 2-Minute Demo Script
+
+1. Open `http://localhost:5173/dashboard` and click **Demo tools → Reset Demo** to seed fresh 24h traffic.
+2. Inspect the 4 SOC bands (**System Trust + p95**, **What Changed**, **Work Next**, **Trends**) and click **Present** (`Esc` to exit).
+3. Open **Policies** → apply a template or export YAML, then run **Policy Simulator** against `DarkWeb Compute` (\$150) to see deterministic `BLOCKED` enforcement.
+4. Open **Red Team** (`/red-team`) to inspect the `14/15 (93%)` score, the Attack Coverage Matrix, and the negative-control Known Gap.
+5. Open **Approvals** (`/approvals`) to triage flagged payments with priority sorting, `"Assign to me"`, required audit notes, and dual-signature enforcement.
+6. Open **Posture** (`/posture`) and click **Verify Chain** to cryptographically validate the SHA-256 audit log.
+
+## Testing
+
+```powershell
+# Backend unit tests (66 tests)
+cd backend; npm test
+
+# Agent SDK unit tests (5 tests)
+cd backend; npx tsx --test ../sentripay-sdk/src/index.test.ts
+
+# Frontend build + Playwright 18-route verification
+cd frontend; npm run build; node verify-ui.mjs
+```

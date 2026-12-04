@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
+import NotificationsAndReports from '../components/NotificationsAndReports';
 import { Plus, Send, Trash2, RefreshCw } from 'lucide-react';
 import { apiUrl } from '../lib/api';
 import { useToast } from '../context/ToastContext';
@@ -229,6 +230,8 @@ export default function AlertSettings() {
           </table>
         </div>
       </Card>
+
+      <NotificationsAndReports />
     </div>
   );
 }

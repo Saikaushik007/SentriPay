@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity, AlertTriangle, ArrowRight, CheckCircle2, Clock, ShieldAlert } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowRight, CheckCircle2, Clock, ShieldAlert, Maximize2, X, Gauge, CheckSquare } from 'lucide-react';
 import { apiUrl } from '../lib/api';
 import { useTimeRange } from '../context/TimeRangeContext';
 
@@ -30,31 +30,91 @@ interface SocData {
 export default function SocBands() {
   const { timeRange: range } = useTimeRange();
   const [soc, setSoc] = useState<SocData | null>(null);
+  const [metrics, setMetrics] = useState<{ decisionLatency: { p95Ms: number; avgMs: number; count: number }; settlementMode: string } | null>(null);
+  const [onboarding, setOnboarding] = useState<{ completed: number; total: number; steps: { id: string; label: string; done: boolean; link: string }[] } | null>(null);
   const [secsAgo, setSecsAgo] = useState(0);
+  const [presentation, setPresentation] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(() => localStorage.getItem('sentripay_hide_onboarding') !== '1');
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPresentation(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   useEffect(() => {
     let active = true;
     const load = async () => {
       try {
-        const res = await fetch(apiUrl(`/api/soc-dashboard?range=${range}`));
-        if (res.ok && active) {
-          setSoc(await res.json());
-          setSecsAgo(0);
-        }
+        const [socRes, metRes, obRes] = await Promise.all([
+          fetch(apiUrl(`/api/soc-dashboard?range=${range}`)),
+          fetch(apiUrl('/api/metrics')),
+          fetch(apiUrl('/api/onboarding/progress')),
+        ]);
+        if (socRes.ok && active) { setSoc(await socRes.json()); setSecsAgo(0); }
+        if (metRes.ok && active) setMetrics(await metRes.json());
+        if (obRes.ok && active) setOnboarding(await obRes.json());
       } catch { /* ignore */ }
     };
     load();
-    const t = setInterval(() => setSecsAgo(s => s + 1), 1000);
-    return () => { active = false; clearInterval(t); };
-  }, [range]);
+    const refresh = setInterval(load, presentation ? 5000 : 30000);
+    const tick = setInterval(() => setSecsAgo(s => s + 1), 1000);
+    return () => { active = false; clearInterval(refresh); clearInterval(tick); };
+  }, [range, presentation]);
 
   if (!soc) return null;
 
   const fmtDelta = (n: number, suffix = '') => (n >= 0 ? `+${n}${suffix}` : `${n}${suffix}`);
 
+  // Full-screen Presentation Mode (Escape to exit)
+  if (presentation) {
+    return (
+      <div className="fixed inset-0 z-50 bg-[#0F172A] text-white p-8 overflow-y-auto space-y-6">
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-xs font-mono text-indigo-300 uppercase tracking-wider">SentriPay Live Presentation Mode · Auto-refreshing every 5s</div>
+            <h2 className="text-2xl font-bold mt-1">Autonomous Payment Enforcement Overview ({range})</h2>
+          </div>
+          <button
+            onClick={() => setPresentation(false)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium"
+          >
+            <X className="w-4 h-4" /> Exit (Esc)
+          </button>
+        </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {[
+            { label: 'Processed', val: soc.whatChanged.current.processed },
+            { label: 'Blocked', val: soc.whatChanged.current.blocked },
+            { label: 'Approval Rate', val: `${soc.whatChanged.current.approvalRate}%` },
+            { label: 'p95 Latency', val: `${metrics?.decisionLatency.p95Ms ?? 0}ms` },
+          ].map(k => (
+            <div key={k.label} className="bg-slate-900 border border-slate-800 rounded-xl p-6">
+              <div className="text-xs text-slate-400 uppercase">{k.label}</div>
+              <div className="text-4xl font-bold font-mono mt-2">{k.val}</div>
+            </div>
+          ))}
+        </div>
+        <div className="bg-slate-900 border border-slate-800 rounded-xl p-5">
+          <div className="text-xs font-semibold text-slate-400 uppercase mb-3">Top Rules Triggered</div>
+          <div className="space-y-2 text-sm">
+            {soc.trends.topRulesTriggered.map(r => (
+              <div key={r.rule} className="flex justify-between">
+                <span>{r.rule}</span>
+                <span className="font-mono text-indigo-300">{r.count}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4 mb-6">
-      {/* Band 1: System Trust */}
+      {/* Band 1: System Trust + p95 Latency + Presentation Mode */}
       <div className="bg-white border border-slate-200 rounded-[12px] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-4 flex-wrap">
           <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
@@ -62,6 +122,9 @@ export default function SocBands() {
           </span>
           <span className="text-slate-500 flex items-center gap-1">
             <Clock className="w-3.5 h-3.5" /> Updated {secsAgo}s ago
+          </span>
+          <span className="text-slate-600 flex items-center gap-1 font-mono">
+            <Gauge className="w-3.5 h-3.5 text-[#4F46E5]" /> p95: {metrics?.decisionLatency.p95Ms ?? 0}ms
           </span>
           <span className="text-slate-500">
             Last event: {soc.systemTrust.lastEventAt ? new Date(soc.systemTrust.lastEventAt).toLocaleTimeString() : 'None'}
@@ -71,8 +134,43 @@ export default function SocBands() {
           <span>MTTR: {soc.trends.meanTimeToReviewMins}m</span>
           <span>Oldest Pending: {soc.trends.oldestPendingMins}m</span>
           <span>FP Rate: {soc.trends.falsePositiveRate}%</span>
+          <button
+            onClick={() => setPresentation(true)}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-sans font-medium cursor-pointer"
+          >
+            <Maximize2 className="w-3 h-3" /> Present
+          </button>
         </div>
       </div>
+
+      {/* Onboarding Setup Checklist (skippable, real DB progress) */}
+      {showOnboarding && onboarding && (
+        <div className="bg-indigo-50/60 border border-indigo-200 rounded-[12px] p-4">
+          <div className="flex items-center justify-between gap-2 mb-2.5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-indigo-900">
+              <CheckSquare className="w-3.5 h-3.5" /> Setup Checklist ({onboarding.completed}/{onboarding.total} completed)
+            </div>
+            <button
+              onClick={() => { setShowOnboarding(false); localStorage.setItem('sentripay_hide_onboarding', '1'); }}
+              className="text-[11px] text-indigo-700 hover:underline"
+            >
+              Dismiss
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+            {onboarding.steps.map(s => (
+              <Link
+                key={s.id}
+                to={s.link}
+                className={`p-2 rounded-[8px] border flex items-center justify-between ${s.done ? 'bg-white border-emerald-200 text-emerald-800' : 'bg-white border-indigo-200 text-slate-700 hover:bg-indigo-50'}`}
+              >
+                <span className="truncate">{s.label}</span>
+                <span className="font-mono font-bold ml-2">{s.done ? '✓' : '→'}</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Band 2: What Changed */}
       <div className="bg-white border border-slate-200 rounded-[12px] p-4">
@@ -134,13 +232,17 @@ export default function SocBands() {
             )}
           </div>
           <div>
-            <div className="font-semibold text-slate-700 mb-1.5">Active Incidents ({soc.workNext.activeIncidents.length})</div>
+            <div className="font-semibold text-slate-700 mb-1.5">
+              <Link to="/incidents" className="hover:underline text-[#4F46E5]">
+                Active Incidents ({soc.workNext.activeIncidents.length})
+              </Link>
+            </div>
             {soc.workNext.activeIncidents.length === 0 ? (
-              <div className="text-slate-400 italic">No active playbook incidents</div>
+              <Link to="/incidents" className="text-slate-400 italic hover:underline">View Incidents page →</Link>
             ) : (
               <div className="space-y-1.5">
                 {soc.workNext.activeIncidents.slice(0, 3).map(inc => (
-                  <Link key={inc.id} to="/posture" className="flex items-center justify-between p-2 rounded bg-rose-50/60 border border-rose-200 hover:bg-rose-50">
+                  <Link key={inc.id} to="/incidents" className="flex items-center justify-between p-2 rounded bg-rose-50/60 border border-rose-200 hover:bg-rose-50">
                     <span className="truncate font-medium text-rose-900">{inc.title}</span>
                     <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0 ml-2" />
                   </Link>

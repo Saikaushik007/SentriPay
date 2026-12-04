@@ -1,0 +1,41 @@
+name: SentriPay CI
+
+on:
+  push:
+    branches: [main, feature/guard-v2, feature/product-v3]
+  pull_request:
+
+jobs:
+  backend-and-sdk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install backend deps
+        working-directory: backend
+        run: npm ci
+      - name: Generate Prisma client
+        working-directory: backend
+        run: npx prisma generate
+      - name: Run backend unit tests
+        working-directory: backend
+        run: npm test
+      - name: Run sentripay-sdk tests
+        working-directory: backend
+        run: npx tsx --test ../sentripay-sdk/src/index.test.ts
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install frontend deps
+        working-directory: frontend
+        run: npm ci
+      - name: Type-check and build frontend
+        working-directory: frontend
+        run: npm run build
