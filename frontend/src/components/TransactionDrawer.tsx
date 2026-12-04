@@ -188,23 +188,47 @@ export default function TransactionDrawer({ transaction, onClose }: TransactionD
                 </div>
               </div>
 
-              {/* Settlement ID if approved */}
+              {/* Settlement Receipt if approved (Phase N) */}
               {transaction.status === 'APPROVED' && transaction.settlementId && (
-                <div className="mt-4 p-3 bg-white/80 rounded-xl border border-emerald-200 flex items-center justify-between">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <ShieldCheck size={16} className="text-emerald-600 flex-shrink-0" />
-                    <div className="min-w-0">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">x402 Settlement ID</div>
-                      <div className="text-xs font-mono font-semibold text-emerald-700 truncate">{transaction.settlementId}</div>
+                <div className="mt-4 p-3 bg-white/80 rounded-xl border border-emerald-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <ShieldCheck size={16} className="text-emerald-600 flex-shrink-0" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">x402 Settlement</span>
+                          <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${(transaction as any).settlementMode === 'TESTNET' ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-700'}`}>
+                            {(transaction as any).settlementMode || 'SIMULATED'}
+                          </span>
+                        </div>
+                        <div className="text-xs font-mono font-semibold text-emerald-700 truncate">{transaction.settlementId}</div>
+                      </div>
                     </div>
+                    <button
+                      onClick={() => handleCopySettlement(transaction.settlementId!)}
+                      className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors flex-shrink-0"
+                      title="Copy Settlement ID"
+                    >
+                      {copiedSettlement ? <Check size={14} /> : <Copy size={14} />}
+                    </button>
                   </div>
-                  <button
-                    onClick={() => handleCopySettlement(transaction.settlementId!)}
-                    className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors flex-shrink-0"
-                    title="Copy Settlement ID"
-                  >
-                    {copiedSettlement ? <Check size={14} /> : <Copy size={14} />}
-                  </button>
+                  <div className="text-[11px] font-mono text-slate-600 flex flex-wrap gap-x-3 gap-y-1 pt-1 border-t border-emerald-100">
+                    <span>Network: {(transaction as any).settlementNetwork || 'sentripay-simnet'}</span>
+                    <span>Asset: {(transaction as any).settlementAsset || 'USDC'}</span>
+                    {(transaction as any).settlementTokenUnits && (
+                      <span>Units: {(transaction as any).settlementTokenUnits}</span>
+                    )}
+                    {(transaction as any).settlementMode === 'TESTNET' && (transaction as any).settlementTxHash && (
+                      <a
+                        href={`https://sepolia.basescan.org/tx/${(transaction as any).settlementTxHash}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[#4F46E5] hover:underline"
+                      >
+                        View on BaseScan →
+                      </a>
+                    )}
+                  </div>
                 </div>
               )}
 

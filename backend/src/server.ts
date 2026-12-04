@@ -45,6 +45,8 @@ const io = new Server(server, {
 
 app.use(cors(corsOptions));
 app.use(express.json());
+app.use(securityHeaders);
+app.use(createRateLimiter(600, 60_000));
 
 import { evaluatePolicy } from './engine/policyEngine';
 import prisma from './prismaClient';
@@ -61,7 +63,13 @@ import { issueAgentMandate, getActiveAgentMandate } from './engine/mandates';
 import { runRedTeamSuite } from './engine/redTeam';
 import { computeAgentBaseline, computeVelocityWindows } from './engine/riskScoringV2';
 import { DEFAULT_PLAYBOOKS } from './engine/playbooks';
+import { createSettlementAdapter } from './engine/settlement';
+import { securityHeaders, createRateLimiter, decisionLatencyTracker } from './engine/security';
+import { hashToken } from './engine/auth';
+import { createProductV3Router } from './routes/productV3Routes';
 import crypto from 'crypto';
+
+const activeSettlementAdapter = createSettlementAdapter();
 
 // Helper to construct realistic rule results for historical / seeded rows
 function buildRuleResultsFallback(t: { amount: number; merchant: string; agentId: string; status: string; reason: string; riskScore: number | null }) {
@@ -181,6 +189,7 @@ app.post('/api/simulate', async (req, res, next) => {
 
 // ─── Payment Intent (core) ────────────────────────────────────────────────────
 app.post('/api/payment-intent', async (req, res, next) => {
+  const startedAt = Date.now();
   try {
     const { amount, merchant, agentId, domain, endpoint, idempotencyKey, quote, recipient, asset } = req.body;
     const numAmount = parseFloat(amount);
@@ -194,14 +203,25 @@ app.post('/api/payment-intent', async (req, res, next) => {
       return res.status(400).json({ error: 'Valid agentId is required' });
     }
 
+    // Track lastUsedAt for hashed Agent API keys when X-API-Key is provided
+    const apiKeyHeader = req.header('X-API-Key');
+    if (apiKeyHeader) {
+      await prisma.agentApiKey.updateMany({
+        where: { keyHash: hashToken(apiKeyHeader), status: 'ACTIVE' },
+        data: { lastUsedAt: new Date() },
+      }).catch(() => {});
+    }
+
     // Optional API key enforcement (REQUIRE_API_KEY=true)
     if (process.env.REQUIRE_API_KEY === 'true') {
-      const apiKey = req.header('X-API-Key');
-      if (!apiKey) {
+      if (!apiKeyHeader) {
         return res.status(401).json({ error: 'X-API-Key header required' });
       }
       const agentRecord = await prisma.agent.findUnique({ where: { id: agentId.trim() } });
-      if (!agentRecord || agentRecord.apiKey !== apiKey) {
+      const hashedMatch = await prisma.agentApiKey.findFirst({
+        where: { agentId: agentId.trim(), keyHash: hashToken(apiKeyHeader), status: 'ACTIVE' },
+      });
+      if (!hashedMatch && (!agentRecord || agentRecord.apiKey !== apiKeyHeader)) {
         return res.status(403).json({ error: 'Invalid API key for agent' });
       }
     }
@@ -218,6 +238,15 @@ app.post('/api/payment-intent', async (req, res, next) => {
       asset: typeof asset === 'string' ? asset.trim() : undefined
     });
 
+    const receipt = status === 'APPROVED'
+      ? await activeSettlementAdapter.settle({
+          transactionId: `${agentId.trim()}-${Date.now()}`,
+          amountUsd: numAmount,
+          recipient: typeof recipient === 'string' ? recipient.trim() : undefined,
+          asset: typeof asset === 'string' ? asset.trim() : 'USDC',
+        })
+      : null;
+
     const transaction = await prisma.transaction.create({
       data: {
         amount: numAmount,
@@ -226,7 +255,13 @@ app.post('/api/payment-intent', async (req, res, next) => {
         status,
         reason,
         riskScore,
-        settlementId: settlementId || null,
+        settlementId: receipt?.settlementId || settlementId || null,
+        settlementNetwork: receipt?.network || null,
+        settlementAsset: receipt?.asset || null,
+        settlementTokenUnits: receipt?.tokenUnits || null,
+        settlementTxHash: receipt?.txHash || null,
+        settlementStatus: receipt?.status || null,
+        settlementMode: receipt?.mode || null,
         ruleResults,
         domain: typeof domain === 'string' ? domain.trim() : null,
         endpoint: typeof endpoint === 'string' ? endpoint.trim() : null,
@@ -235,6 +270,7 @@ app.post('/api/payment-intent', async (req, res, next) => {
       }
     });
 
+    decisionLatencyTracker.record(Date.now() - startedAt);
     io.emit('new_transaction', transaction);
     return res.status(200).json(transaction);
   } catch (err) {
@@ -2271,6 +2307,9 @@ app.post('/api/merchants/:name/denylist', async (req, res, next) => {
     return res.json({ isDenylisted: !exists, denylist: updatedList });
   } catch (err) { next(err); }
 });
+
+// Mount Product v3 Router (Settlement, Auth/RBAC, Incidents, Policy-as-Code, Notifications, Reports, Metrics, OpenAPI)
+app.use(createProductV3Router(prisma, appendAuditChain));
 
 // ─── Global Error Handler (no stack traces in production) ─────────────────────
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

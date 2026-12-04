@@ -22,6 +22,13 @@ model Transaction {
   quote          Json?
   mandateId      String?
   riskBreakdown  Json?
+  settlementNetwork    String?
+  settlementAsset      String?
+  settlementTokenUnits String?
+  settlementTxHash     String?
+  settlementStatus     String?
+  settlementMode       String?  // 'SIMULATED' | 'TESTNET'
+  orgId                String?  @default("org-default")
   createdAt      DateTime @default(now())
 
   @@index([createdAt])
@@ -189,4 +196,91 @@ model AuditChainEntry {
   prevHash  String
   hash      String
   createdAt DateTime @default(now())
+}
+
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         String   @default("Viewer") // Owner | Admin | Reviewer | Viewer
+  orgId        String   @default("org-default")
+  createdAt    DateTime @default(now())
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  orgId     String
+  role      String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model AgentApiKey {
+  id         String    @id @default(cuid())
+  agentId    String
+  orgId      String    @default("org-default")
+  name       String    @default("Primary Key")
+  keyPrefix  String
+  keyHash    String    @unique
+  status     String    @default("ACTIVE") // ACTIVE | REVOKED
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+  revokedAt  DateTime?
+
+  @@index([agentId])
+}
+
+model Incident {
+  id             String   @id @default(cuid())
+  orgId          String   @default("org-default")
+  title          String
+  severity       String   @default("HIGH") // LOW | MEDIUM | HIGH | CRITICAL
+  status         String   @default("OPEN") // OPEN | INVESTIGATING | RESOLVED
+  owner          String?
+  agentId        String?
+  transactionIds String[] @default([])
+  notes          Json     @default("[]")
+  timeline       Json     @default("[]")
+  sourceRule     String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([status])
+  @@index([severity])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  orgId     String   @default("org-default")
+  title     String
+  message   String
+  severity  String   @default("INFO") // INFO | WARNING | CRITICAL
+  category  String   @default("SYSTEM")
+  read      Boolean  @default(false)
+  link      String?
+  createdAt DateTime @default(now())
+
+  @@index([read])
+}
+
+model ScheduledReport {
+  id          String   @id @default(cuid())
+  orgId       String   @default("org-default")
+  name        String
+  cadence     String   @default("DAILY") // DAILY | WEEKLY
+  format      String   @default("PDF")
+  enabled     Boolean  @default(true)
+  lastRunAt   DateTime?
+  createdAt   DateTime @default(now())
 }
