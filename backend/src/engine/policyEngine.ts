@@ -376,10 +376,33 @@ export function evaluateRules(tx: TransactionRequest, ctx: PolicyEngineContext):
   };
 }
 
-export async function evaluatePolicy(tx: TransactionRequest): Promise<PolicyResult> {
-  const now = new Date();
+// ── In-Memory Engine Caches (30s TTL + explicit invalidation on writes) ───────
+const CACHE_TTL_MS = 30_000;
+let cachedPolicy: { value: any; expiresAt: number } | null = null;
+let cachedRuleset: { value: any; expiresAt: number } | null = null;
+const cachedAgents = new Map<string, { value: any; expiresAt: number }>();
+const cachedMandates = new Map<string, { value: any; expiresAt: number }>();
 
-  // Load config from DB (or bootstrap defaults)
+export function invalidatePolicyCache() { cachedPolicy = null; }
+export function invalidateRulesetCache() { cachedRuleset = null; }
+export function invalidateAgentCache(agentId?: string) {
+  if (agentId) cachedAgents.delete(agentId);
+  else cachedAgents.clear();
+}
+export function invalidateMandateCache(agentId?: string) {
+  if (agentId) cachedMandates.delete(agentId);
+  else cachedMandates.clear();
+}
+export function invalidateAllEngineCaches() {
+  cachedPolicy = null;
+  cachedRuleset = null;
+  cachedAgents.clear();
+  cachedMandates.clear();
+}
+
+async function getCachedPolicyConfig() {
+  const nowMs = Date.now();
+  if (cachedPolicy && cachedPolicy.expiresAt > nowMs) return cachedPolicy.value;
   let config = await prisma.policyConfig.findFirst();
   if (!config) {
     config = await prisma.policyConfig.create({
@@ -393,50 +416,104 @@ export async function evaluatePolicy(tx: TransactionRequest): Promise<PolicyResu
       }
     });
   }
+  cachedPolicy = { value: config, expiresAt: nowMs + CACHE_TTL_MS };
+  return config;
+}
 
-  const agent = await prisma.agent.findUnique({
-    where: { id: tx.agentId }
-  });
+async function getCachedAgent(agentId: string) {
+  const nowMs = Date.now();
+  const hit = cachedAgents.get(agentId);
+  if (hit && hit.expiresAt > nowMs) return hit.value;
+  const agent = await prisma.agent.findUnique({ where: { id: agentId } });
+  cachedAgents.set(agentId, { value: agent, expiresAt: nowMs + CACHE_TTL_MS });
+  return agent;
+}
 
-  const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-  let agent24hSpend = 0;
-  if (agent && agent.dailyBudget > 0) {
-    const agentAgg = await prisma.transaction.aggregate({
-      _sum: { amount: true },
-      where: { agentId: tx.agentId, status: 'APPROVED', createdAt: { gt: oneDayAgo } }
-    });
-    agent24hSpend = agentAgg._sum.amount || 0;
-  }
+async function getCachedRuleset() {
+  const nowMs = Date.now();
+  if (cachedRuleset && cachedRuleset.expiresAt > nowMs) return cachedRuleset.value;
+  const rs = await getActiveRuleset();
+  cachedRuleset = { value: rs, expiresAt: nowMs + CACHE_TTL_MS };
+  return rs;
+}
 
-  const agg = await prisma.transaction.aggregate({
-    _sum: { amount: true },
-    where: { status: 'APPROVED', createdAt: { gt: oneDayAgo } }
-  });
-  const rolling24hSpend = agg._sum.amount || 0;
+async function getCachedMandate(agentId: string) {
+  const nowMs = Date.now();
+  const hit = cachedMandates.get(agentId);
+  if (hit && hit.expiresAt > nowMs) return hit.value;
+  const m = await getActiveAgentMandate(agentId);
+  cachedMandates.set(agentId, { value: m, expiresAt: nowMs + CACHE_TTL_MS });
+  return m;
+}
 
-  const oneSecondAgo = new Date(now.getTime() - 1000);
-  const recent1sCount = await prisma.transaction.count({
-    where: { agentId: tx.agentId, createdAt: { gt: oneSecondAgo } }
-  });
+export async function evaluatePolicy(tx: TransactionRequest): Promise<PolicyResult> {
+  const now = new Date();
+  const nowMs = now.getTime();
+  const oneDayAgo = new Date(nowMs - 24 * 60 * 60 * 1000);
+  const oneSecondAgoMs = nowMs - 1000;
+  const dupWindowStartMs = nowMs - DEFAULT_X402_CONFIG.duplicateWindowSeconds * 1000;
+  const loopWindowStartMs = nowMs - DEFAULT_X402_CONFIG.loopWindowSeconds * 1000;
 
-  // ── Category cap: aggregate 24h approved spend in the same category ────────
-  let category24hSpend = 0;
+  // Run all independent data fetches in ONE parallel batch (1 DB query on warm cache!)
+  const [config, agent, activeRuleset, mandateRecord, txs24h] = await Promise.all([
+    getCachedPolicyConfig(),
+    getCachedAgent(tx.agentId),
+    getCachedRuleset().catch(() => null),
+    getCachedMandate(tx.agentId).catch(() => null),
+    prisma.transaction.findMany({
+      where: { createdAt: { gt: oneDayAgo } },
+      select: {
+        agentId: true,
+        merchant: true,
+        amount: true,
+        status: true,
+        domain: true,
+        endpoint: true,
+        idempotencyKey: true,
+        createdAt: true,
+      },
+    }),
+  ]);
+
   const rawCategoryCaps = (config as unknown as Record<string, unknown>)?.categoryCaps;
   const categoryCaps: Record<string, number> | undefined =
     (rawCategoryCaps && typeof rawCategoryCaps === 'object' && !Array.isArray(rawCategoryCaps))
       ? (rawCategoryCaps as Record<string, number>)
       : undefined;
+  const txCategory = getMerchantCategory(tx.merchant);
 
-  if (categoryCaps && Object.keys(categoryCaps).length > 0) {
-    const txCategory = getMerchantCategory(tx.merchant);
-    if (categoryCaps[txCategory] !== undefined) {
-      const recentTxs = await prisma.transaction.findMany({
-        where: { status: 'APPROVED', createdAt: { gt: oneDayAgo } },
-        select: { merchant: true, amount: true }
-      });
-      category24hSpend = recentTxs
-        .filter(t => getMerchantCategory(t.merchant) === txCategory)
-        .reduce((sum, t) => sum + t.amount, 0);
+  let agent24hSpend = 0;
+  let rolling24hSpend = 0;
+  let recent1sCount = 0;
+  let category24hSpend = 0;
+  let duplicateIdempotencyKey = false;
+  let duplicateWindowCount = 0;
+  let domain24hSpend = 0;
+  let endpoint24hSpend = 0;
+  let endpointWindowCount = 0;
+
+  for (const row of txs24h) {
+    const rowMs = new Date(row.createdAt).getTime();
+    if (row.status === 'APPROVED') {
+      rolling24hSpend += row.amount;
+      if (row.agentId === tx.agentId) agent24hSpend += row.amount;
+      if (categoryCaps && categoryCaps[txCategory] !== undefined && getMerchantCategory(row.merchant) === txCategory) {
+        category24hSpend += row.amount;
+      }
+      if (tx.domain && row.domain === tx.domain) domain24hSpend += row.amount;
+      if (tx.endpoint && row.endpoint === tx.endpoint) endpoint24hSpend += row.amount;
+    }
+    if (row.agentId === tx.agentId && rowMs > oneSecondAgoMs) {
+      recent1sCount++;
+    }
+    if (tx.idempotencyKey && row.idempotencyKey === tx.idempotencyKey) {
+      duplicateIdempotencyKey = true;
+    }
+    if (row.agentId === tx.agentId && row.merchant === tx.merchant && row.amount === tx.amount && rowMs > dupWindowStartMs) {
+      duplicateWindowCount++;
+    }
+    if (tx.endpoint && row.agentId === tx.agentId && row.endpoint === tx.endpoint && rowMs > loopWindowStartMs) {
+      endpointWindowCount++;
     }
   }
 
@@ -460,7 +537,6 @@ export async function evaluatePolicy(tx: TransactionRequest): Promise<PolicyResu
   });
 
   try {
-    const activeRuleset = await getActiveRuleset();
     if (activeRuleset && Array.isArray(activeRuleset.rules) && activeRuleset.rules.length > 0) {
       const progResult = evaluateAllProgrammableRules(activeRuleset.rules, {
         tx: {
@@ -500,52 +576,12 @@ export async function evaluatePolicy(tx: TransactionRequest): Promise<PolicyResu
 
   // ── x402 Protocol Guards ──────────────────────────────────────────────────
   try {
-    const dupWindowStart = new Date(now.getTime() - DEFAULT_X402_CONFIG.duplicateWindowSeconds * 1000);
-    const loopWindowStart = new Date(now.getTime() - DEFAULT_X402_CONFIG.loopWindowSeconds * 1000);
-
-    const [
-      duplicateIdempotencyKey,
-      duplicateWindowCount,
-      domainAgg,
-      endpointAgg,
-      endpointWindowCount
-    ] = await Promise.all([
-      tx.idempotencyKey
-        ? prisma.transaction.count({ where: { idempotencyKey: tx.idempotencyKey } }).then(c => c > 0)
-        : Promise.resolve(false),
-      prisma.transaction.count({
-        where: {
-          agentId: tx.agentId,
-          merchant: tx.merchant,
-          amount: tx.amount,
-          createdAt: { gt: dupWindowStart }
-        }
-      }),
-      tx.domain
-        ? prisma.transaction.aggregate({
-            _sum: { amount: true },
-            where: { domain: tx.domain, status: 'APPROVED', createdAt: { gt: oneDayAgo } }
-          })
-        : Promise.resolve({ _sum: { amount: 0 } }),
-      tx.endpoint
-        ? prisma.transaction.aggregate({
-            _sum: { amount: true },
-            where: { endpoint: tx.endpoint, status: 'APPROVED', createdAt: { gt: oneDayAgo } }
-          })
-        : Promise.resolve({ _sum: { amount: 0 } }),
-      tx.endpoint
-        ? prisma.transaction.count({
-            where: { agentId: tx.agentId, endpoint: tx.endpoint, createdAt: { gt: loopWindowStart } }
-          })
-        : Promise.resolve(0)
-    ]);
-
     const x402Res = evaluateX402Guards(tx, {
       config: DEFAULT_X402_CONFIG,
       duplicateIdempotencyKey,
       duplicateWindowCount,
-      domain24hSpend: domainAgg._sum.amount || 0,
-      endpoint24hSpend: endpointAgg._sum.amount || 0,
+      domain24hSpend,
+      endpoint24hSpend,
       endpointWindowCount
     });
 
@@ -567,7 +603,6 @@ export async function evaluatePolicy(tx: TransactionRequest): Promise<PolicyResu
 
   // ── Signed Intent Mandate Verification ────────────────────────────────────
   try {
-    const mandateRecord = await getActiveAgentMandate(tx.agentId);
     const mandateRes = verifyMandateRecord(mandateRecord, tx, now);
     if (baseResult.ruleResults?.rules) {
       baseResult.ruleResults.rules.push(mandateRes.evaluation);

@@ -67,7 +67,7 @@ export default function Docs() {
     <div className="max-w-5xl mx-auto space-y-6">
       <PageHeader
         title="API Reference & Agent SDK"
-        description="Live OpenAPI 3.0 specification, interactive try-it playground, and copyable sentripay-sdk guardedFetch examples."
+        description="Live OpenAPI 3.0 specification, interactive try-it playground, and copyable sentripay-sdk guardedFetch examples. Note: Base Sepolia settlement adapter is implemented but not tested on a live testnet."
       />
 
       {/* Agent SDK Guide */}

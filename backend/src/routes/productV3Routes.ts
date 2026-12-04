@@ -7,8 +7,8 @@ import {
   generateSessionToken,
   hashToken,
   generateAgentApiKey,
-  hasRole,
 } from '../engine/auth';
+import { createRoleGuard } from '../engine/rbac';
 import { createSettlementAdapter } from '../engine/settlement';
 import {
   POLICY_TEMPLATES,
@@ -17,6 +17,7 @@ import {
   diffPolicies,
 } from '../engine/policyTemplates';
 import { decisionLatencyTracker } from '../engine/security';
+import { invalidatePolicyCache } from '../engine/policyEngine';
 
 export function createProductV3Router(
   prisma: PrismaClient,
@@ -34,6 +35,8 @@ export function createProductV3Router(
     const user = await prisma.user.findUnique({ where: { id: session.userId } });
     return user ? { id: user.id, email: user.email, name: user.name, role: user.role, orgId: user.orgId } : null;
   }
+
+  const requireRole = createRoleGuard(getSessionUser);
 
   // ─── Phase N: Settlement Adapter Info ──────────────────────────────────────
   router.get('/api/settlement/config', (_req, res) => {
@@ -152,12 +155,9 @@ export function createProductV3Router(
     } catch (err) { next(err); }
   });
 
-  router.post('/api/agents/:id/keys', async (req, res, next) => {
+  router.post('/api/agents/:id/keys', requireRole('Admin'), async (req, res, next) => {
     try {
       const sessionUser = await getSessionUser(req);
-      if (sessionUser && !hasRole(sessionUser.role, 'Admin')) {
-        return res.status(403).json({ error: 'Admin or Owner role required to create API keys' });
-      }
       const { rawKey, keyPrefix, keyHash } = generateAgentApiKey();
       const created = await prisma.agentApiKey.create({
         data: {
@@ -178,7 +178,7 @@ export function createProductV3Router(
     } catch (err) { next(err); }
   });
 
-  router.post('/api/agents/:id/keys/:keyId/revoke', async (req, res, next) => {
+  router.post('/api/agents/:id/keys/:keyId/revoke', requireRole('Admin'), async (req, res, next) => {
     try {
       const updated = await prisma.agentApiKey.update({
         where: { id: req.params.keyId },
@@ -189,7 +189,7 @@ export function createProductV3Router(
     } catch (err) { next(err); }
   });
 
-  router.post('/api/agents/:id/keys/:keyId/rotate', async (req, res, next) => {
+  router.post('/api/agents/:id/keys/:keyId/rotate', requireRole('Admin'), async (req, res, next) => {
     try {
       await prisma.agentApiKey.update({
         where: { id: req.params.keyId },
@@ -235,7 +235,7 @@ export function createProductV3Router(
     } catch (err) { next(err); }
   });
 
-  router.post('/api/incidents', async (req, res, next) => {
+  router.post('/api/incidents', requireRole('Reviewer'), async (req, res, next) => {
     try {
       const { title, severity, agentId, transactionIds, sourceRule } = req.body || {};
       if (!title) return res.status(400).json({ error: 'title required' });
@@ -256,7 +256,7 @@ export function createProductV3Router(
     } catch (err) { next(err); }
   });
 
-  router.patch('/api/incidents/:id', async (req, res, next) => {
+  router.patch('/api/incidents/:id', requireRole('Reviewer'), async (req, res, next) => {
     try {
       const existing = await prisma.incident.findUnique({ where: { id: req.params.id } });
       if (!existing) return res.status(404).json({ error: 'Incident not found' });
@@ -281,7 +281,7 @@ export function createProductV3Router(
     } catch (err) { next(err); }
   });
 
-  router.post('/api/incidents/:id/notes', async (req, res, next) => {
+  router.post('/api/incidents/:id/notes', requireRole('Reviewer'), async (req, res, next) => {
     try {
       const existing = await prisma.incident.findUnique({ where: { id: req.params.id } });
       if (!existing) return res.status(404).json({ error: 'Incident not found' });
@@ -305,7 +305,7 @@ export function createProductV3Router(
     res.json({ templates: POLICY_TEMPLATES });
   });
 
-  router.post('/api/policies/templates/:name/apply', async (req, res, next) => {
+  router.post('/api/policies/templates/:name/apply', requireRole('Admin'), async (req, res, next) => {
     try {
       const tpl = (POLICY_TEMPLATES as any)[req.params.name];
       if (!tpl) return res.status(404).json({ error: 'Template not found' });
@@ -324,6 +324,7 @@ export function createProductV3Router(
             categoryCaps: tpl.categoryCaps,
           },
         });
+        invalidatePolicyCache();
       }
       await appendAuditChain('operator', 'APPLY_POLICY_TEMPLATE', req.params.name, `Applied ${req.params.name} policy template (${diff.length} field changes)`);
       return res.json({ applied: req.params.name, diff });
@@ -351,7 +352,7 @@ export function createProductV3Router(
     } catch (err) { next(err); }
   });
 
-  router.post('/api/policies/import', async (req, res, next) => {
+  router.post('/api/policies/import', requireRole('Admin'), async (req, res, next) => {
     try {
       const raw = typeof req.body === 'string' ? req.body : (req.body?.content || JSON.stringify(req.body));
       const parsed = parsePolicyYamlOrJson(raw);
@@ -373,6 +374,7 @@ export function createProductV3Router(
             categoryCaps: parsed.categoryCaps,
           },
         });
+        invalidatePolicyCache();
       }
       await appendAuditChain('operator', 'IMPORT_POLICY_AS_CODE', 'policy-config', `Imported policy-as-code (${diff.length} changes)`);
       return res.json({ applied: true, parsed, diff });
@@ -426,7 +428,7 @@ export function createProductV3Router(
     } catch (err) { next(err); }
   });
 
-  router.post('/api/reports/scheduled', async (req, res, next) => {
+  router.post('/api/reports/scheduled', requireRole('Admin'), async (req, res, next) => {
     try {
       const { name, cadence } = req.body || {};
       const rep = await prisma.scheduledReport.create({

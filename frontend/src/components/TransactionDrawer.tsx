@@ -198,7 +198,9 @@ export default function TransactionDrawer({ transaction, onClose }: TransactionD
                         <div className="flex items-center gap-1.5">
                           <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">x402 Settlement</span>
                           <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${(transaction as any).settlementMode === 'TESTNET' ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-700'}`}>
-                            {(transaction as any).settlementMode || 'SIMULATED'}
+                            {(transaction as any).settlementMode === 'TESTNET'
+                              ? 'TESTNET (not tested on a live testnet)'
+                              : 'SIMULATED'}
                           </span>
                         </div>
                         <div className="text-xs font-mono font-semibold text-emerald-700 truncate">{transaction.settlementId}</div>

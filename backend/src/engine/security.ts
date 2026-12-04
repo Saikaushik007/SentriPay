@@ -70,3 +70,20 @@ export class LatencyTracker {
 }
 
 export const decisionLatencyTracker = new LatencyTracker(500);
+
+export function validateProductionSecrets(env: NodeJS.ProcessEnv = process.env): { ok: boolean; missing: string[] } {
+  if (env.NODE_ENV !== 'production') {
+    return { ok: true, missing: [] };
+  }
+  const missing: string[] = [];
+  if (!env.SESSION_SECRET || env.SESSION_SECRET.trim().length < 32) {
+    missing.push('SESSION_SECRET (min 32 chars)');
+  }
+  if (!env.SIGNING_SECRET || env.SIGNING_SECRET.trim().length < 32) {
+    missing.push('SIGNING_SECRET (min 32 chars)');
+  }
+  if (missing.length > 0) {
+    throw new Error(`Refusing to start in production: missing or weak secrets: ${missing.join(', ')}`);
+  }
+  return { ok: true, missing: [] };
+}

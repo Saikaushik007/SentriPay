@@ -48,7 +48,14 @@ app.use(express.json());
 app.use(securityHeaders);
 app.use(createRateLimiter(600, 60_000));
 
-import { evaluatePolicy } from './engine/policyEngine';
+import {
+  evaluatePolicy,
+  invalidatePolicyCache,
+  invalidateRulesetCache,
+  invalidateAgentCache,
+  invalidateMandateCache,
+  invalidateAllEngineCaches,
+} from './engine/policyEngine';
 import prisma from './prismaClient';
 import {
   getActiveRuleset,
@@ -64,12 +71,23 @@ import { runRedTeamSuite } from './engine/redTeam';
 import { computeAgentBaseline, computeVelocityWindows } from './engine/riskScoringV2';
 import { DEFAULT_PLAYBOOKS } from './engine/playbooks';
 import { createSettlementAdapter } from './engine/settlement';
-import { securityHeaders, createRateLimiter, decisionLatencyTracker } from './engine/security';
+import { securityHeaders, createRateLimiter, decisionLatencyTracker, validateProductionSecrets } from './engine/security';
 import { hashToken } from './engine/auth';
+import { createRoleGuard } from './engine/rbac';
 import { createProductV3Router } from './routes/productV3Routes';
 import crypto from 'crypto';
 
+validateProductionSecrets();
 const activeSettlementAdapter = createSettlementAdapter();
+const requireRole = createRoleGuard(async (req) => {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : (req.headers['x-session-token'] as string);
+  if (!token) return null;
+  const session = await prisma.session.findUnique({ where: { tokenHash: hashToken(token) } });
+  if (!session || new Date(session.expiresAt) < new Date()) return null;
+  const user = await prisma.user.findUnique({ where: { id: session.userId } });
+  return user ? { id: user.id, email: user.email, role: user.role, orgId: user.orgId } : null;
+});
 
 // Helper to construct realistic rule results for historical / seeded rows
 function buildRuleResultsFallback(t: { amount: number; merchant: string; agentId: string; status: string; reason: string; riskScore: number | null }) {
@@ -203,14 +221,8 @@ app.post('/api/payment-intent', async (req, res, next) => {
       return res.status(400).json({ error: 'Valid agentId is required' });
     }
 
-    // Track lastUsedAt for hashed Agent API keys when X-API-Key is provided
+    // Track lastUsedAt for hashed Agent API keys asynchronously after response
     const apiKeyHeader = req.header('X-API-Key');
-    if (apiKeyHeader) {
-      await prisma.agentApiKey.updateMany({
-        where: { keyHash: hashToken(apiKeyHeader), status: 'ACTIVE' },
-        data: { lastUsedAt: new Date() },
-      }).catch(() => {});
-    }
 
     // Optional API key enforcement (REQUIRE_API_KEY=true)
     if (process.env.REQUIRE_API_KEY === 'true') {
@@ -271,8 +283,17 @@ app.post('/api/payment-intent', async (req, res, next) => {
     });
 
     decisionLatencyTracker.record(Date.now() - startedAt);
-    io.emit('new_transaction', transaction);
-    return res.status(200).json(transaction);
+    res.status(200).json(transaction);
+    setImmediate(() => {
+      io.emit('new_transaction', transaction);
+      if (apiKeyHeader) {
+        prisma.agentApiKey.updateMany({
+          where: { keyHash: hashToken(apiKeyHeader), status: 'ACTIVE' },
+          data: { lastUsedAt: new Date() },
+        }).catch(() => {});
+      }
+    });
+    return;
   } catch (err) {
     next(err);
   }
@@ -395,7 +416,7 @@ app.get('/api/review-queue/stats', async (_req, res) => {
   });
 });
 
-app.post('/api/transactions/:id/assign', async (req, res) => {
+app.post('/api/transactions/:id/assign', requireRole('Reviewer'), async (req, res) => {
   const { id } = req.params;
   const assignee = (req.body?.assignee && String(req.body.assignee).trim()) || 'Compliance Officer';
   reviewAssignments.set(id, assignee);
@@ -406,7 +427,7 @@ app.post('/api/transactions/:id/assign', async (req, res) => {
 // key: txId -> Set of approvers (e.g. ['Compliance Lead', 'Finance Director'])
 const multiSigApprovals = new Map<string, { approvers: string[]; required: number; pendingAction: string }>();
 
-app.post('/api/transactions/:id/review', async (req, res) => {
+app.post('/api/transactions/:id/review', requireRole('Reviewer'), async (req, res) => {
   const { id } = req.params;
   const { action, reviewer, note } = req.body;
 
@@ -1056,7 +1077,8 @@ app.get('/api/policies', async (req, res) => {
   return res.json(config);
 });
 
-app.put('/api/policies', async (req, res, next) => {
+app.put('/api/policies', requireRole('Admin'), async (req, res, next) => {
+  invalidatePolicyCache();
   try {
     let existing = await prisma.policyConfig.findFirst();
 
@@ -1185,7 +1207,8 @@ app.post('/api/rules/draft', async (req, res, next) => {
   }
 });
 
-app.post('/api/rules/publish', async (req, res, next) => {
+app.post('/api/rules/publish', requireRole('Admin'), async (req, res, next) => {
+  invalidateRulesetCache();
   try {
     const { name, description, rules, actor } = req.body;
     const published = await publishRuleset({ name, description, rules, actor });
@@ -1196,7 +1219,8 @@ app.post('/api/rules/publish', async (req, res, next) => {
   }
 });
 
-app.post('/api/rules/rollback', async (req, res, next) => {
+app.post('/api/rules/rollback', requireRole('Admin'), async (req, res, next) => {
+  invalidateRulesetCache();
   try {
     const { version, actor } = req.body;
     const verNum = parseInt(version, 10);
@@ -1384,7 +1408,8 @@ app.get('/api/agents', async (req, res, next) => {
 });
 
 // Pause / Resume agent toggle
-app.patch('/api/agents/:id/pause', async (req, res) => {
+app.patch('/api/agents/:id/pause', requireRole('Admin'), async (req, res) => {
+  invalidateAgentCache(req.params.id);
   const { id } = req.params;
   const agent = await prisma.agent.findUnique({ where: { id } });
   if (!agent) return res.status(404).json({ error: 'Agent not found' });
@@ -1406,7 +1431,8 @@ app.patch('/api/agents/:id/pause', async (req, res) => {
   return res.json(updated);
 });
 
-app.put('/api/agents/:id/status', async (req, res) => {
+app.put('/api/agents/:id/status', requireRole('Admin'), async (req, res) => {
+  invalidateAgentCache(req.params.id);
   const { id } = req.params;
   const { status } = req.body;
   if (!['ACTIVE', 'PAUSED'].includes(status)) {
@@ -1433,7 +1459,8 @@ app.put('/api/agents/:id/status', async (req, res) => {
 });
 
 // Edit per-agent daily budget
-app.patch('/api/agents/:id/budget', async (req, res) => {
+app.patch('/api/agents/:id/budget', requireRole('Admin'), async (req, res) => {
+  invalidateAgentCache(req.params.id);
   const { id } = req.params;
   const { dailyBudget } = req.body;
   const budget = parseFloat(dailyBudget);
@@ -1606,7 +1633,8 @@ app.get('/api/agents/:id/mandate', async (req, res, next) => {
   }
 });
 
-app.post('/api/agents/:id/mandate/issue', async (req, res, next) => {
+app.post('/api/agents/:id/mandate/issue', requireRole('Admin'), async (req, res, next) => {
+  invalidateMandateCache(req.params.id);
   try {
     const { maxTxLimit, dailyBudget, allowedMerchants, allowedDomains, validDays } = req.body || {};
     const mandate = await issueAgentMandate({
@@ -1623,7 +1651,8 @@ app.post('/api/agents/:id/mandate/issue', async (req, res, next) => {
   }
 });
 
-app.post('/api/agents/:id/mandate/revoke', async (req, res, next) => {
+app.post('/api/agents/:id/mandate/revoke', requireRole('Admin'), async (req, res, next) => {
+  invalidateMandateCache(req.params.id);
   try {
     const now = new Date();
     const updated = await prisma.agentMandate.updateMany({
@@ -1636,7 +1665,8 @@ app.post('/api/agents/:id/mandate/revoke', async (req, res, next) => {
   }
 });
 
-app.post('/api/agents/:id/mandate/rotate', async (req, res, next) => {
+app.post('/api/agents/:id/mandate/rotate', requireRole('Admin'), async (req, res, next) => {
+  invalidateMandateCache(req.params.id);
   try {
     const existing = await prisma.agentMandate.findFirst({
       where: { agentId: req.params.id },
@@ -1831,6 +1861,7 @@ app.post('/api/simulate-policy-impact', async (req, res, next) => {
 
 // ─── Demo Reset ───────────────────────────────────────────────────────────────
 app.post('/api/reset-demo', async (req, res) => {
+  invalidateAllEngineCaches();
   try {
     // 1. Wipe existing data
     await prisma.transaction.deleteMany({});
@@ -1987,7 +2018,7 @@ app.get('/api/playbooks', async (_req, res, next) => {
   } catch (err) { next(err); }
 });
 
-app.post('/api/playbooks', async (req, res, next) => {
+app.post('/api/playbooks', requireRole('Admin'), async (req, res, next) => {
   try {
     const { name, description, condition, threshold, windowMins, action } = req.body;
     if (!name || !condition || !action) return res.status(400).json({ error: 'name, condition, action required' });
@@ -2007,7 +2038,7 @@ app.post('/api/playbooks', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-app.patch('/api/playbooks/:id/toggle', async (req, res, next) => {
+app.patch('/api/playbooks/:id/toggle', requireRole('Admin'), async (req, res, next) => {
   try {
     const pb = await prisma.playbook.findUnique({ where: { id: req.params.id } });
     if (!pb) return res.status(404).json({ error: 'Playbook not found' });
@@ -2027,7 +2058,8 @@ app.get('/api/playbooks/logs', async (_req, res, next) => {
   } catch (err) { next(err); }
 });
 
-app.post('/api/playbooks/logs/:id/undo', async (req, res, next) => {
+app.post('/api/playbooks/logs/:id/undo', requireRole('Admin'), async (req, res, next) => {
+  invalidateAllEngineCaches();
   try {
     const log = await prisma.playbookLog.findUnique({ where: { id: req.params.id } });
     if (!log) return res.status(404).json({ error: 'Playbook log not found' });
@@ -2289,7 +2321,8 @@ app.get('/api/merchants/:name', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-app.post('/api/merchants/:name/denylist', async (req, res, next) => {
+app.post('/api/merchants/:name/denylist', requireRole('Admin'), async (req, res, next) => {
+  invalidatePolicyCache();
   try {
     const merchantName = decodeURIComponent(req.params.name);
     const policy = await prisma.policyConfig.findFirst();

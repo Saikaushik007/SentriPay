@@ -16,9 +16,9 @@ const merchants = [
 ];
 
 const agents = [
-  { id: 'agent-alpha-001', apiKey: 'sk_live_alpha_001_c8f92a' },
-  { id: 'agent-beta-002', apiKey: 'sk_live_beta_002_d3a17e' },
-  { id: 'agent-gamma-003', apiKey: 'sk_live_gamma_003_e5b49f' }
+  { id: 'agent-alpha-001', apiKey: process.env.SENTRIPAY_API_KEY || '' },
+  { id: 'agent-beta-002', apiKey: process.env.SENTRIPAY_API_KEY || '' },
+  { id: 'agent-gamma-003', apiKey: process.env.SENTRIPAY_API_KEY || '' }
 ];
 
 function generateRandomPayment() {

@@ -44,8 +44,11 @@ node demo-agent.js
 | `PORT` | No | `3001` | Express API + Socket.io port |
 | `FRONTEND_URL` | No | `http://localhost:5173` | Allowed CORS origin |
 | `REQUIRE_API_KEY` | No | `false` | Enforce `X-API-Key` on `/api/payment-intent` |
-| `SETTLEMENT_MODE` | No | `simulated` | `simulated` or `testnet` (Base Sepolia) |
-| `SETTLEMENT_RPC_URL` | No | — | Base Sepolia JSON-RPC URL when `SETTLEMENT_MODE=testnet` |
+| `SETTLEMENT_MODE` | No | `simulated` | `simulated` or `testnet` (Base Sepolia — **not tested on a live testnet**) |
+| `SETTLEMENT_RPC_URL` | No | — | Base Sepolia JSON-RPC URL when `SETTLEMENT_MODE=testnet` (**not tested on a live testnet**) |
+| `SESSION_SECRET` | Prod | — | Min 32-char secret required in `NODE_ENV=production` |
+| `SIGNING_SECRET` | Prod | — | Min 32-char secret required in `NODE_ENV=production` |
+| `ENFORCE_AUTH` | No | `false` | Require session auth + RBAC on mutating routes (`true` automatically in production) |
 
 ### Frontend (`frontend/.env`)
 | Variable | Required | Default | Description |
@@ -88,11 +91,13 @@ Interactive OpenAPI 3.0 docs and try-it playground are built in at `/docs` (`GET
 
 ## Load Test Results (`backend/scripts/load-test.ts`)
 
-Measured locally against cloud Neon PostgreSQL (`50` requests, concurrency `10` on `POST /api/simulate`):
+Measured locally against cloud Neon PostgreSQL (`us-east-2`) (`50` requests, concurrency `10` on `POST /api/simulate`):
 
-- **Total Requests:** `50` (`50` OK, `0` failed)
-- **Duration:** `19.27s` (`2.6 req/s`)
-- **Latency:** `p50 = 3,113 ms`, `p95 = 6,387 ms`, `p99 = 6,665 ms` *(bound by remote Neon RTT; in-memory policy evaluation itself is < 2ms)*
+- **Before optimization** (9–13 DB queries across 8 sequential RTTs): `19.27s`, `2.6 req/s`, **`p50 = 3,113 ms`**, **`p95 = 6,387 ms`**
+- **After optimization** (30s in-memory cache for policy/rules/mandates/agents + single parallel 24h query + post-response offload): `4.90s`, `10.2 req/s`, **`p50 = 301 ms` (10.3× faster)**, **`p95 = 3,423 ms`**
+- **Neon network RTT:** `246 ms` median warm RTT (`[241, 246, 283] ms`), meaning **~82% of warm `p50` latency (`246 / 301 ms`) is WAN distance to Neon** and only ~55 ms is backend + SQL execution.
+
+> **Settlement Honesty:** The `BaseSepoliaSettlementAdapter` is implemented behind the `SettlementAdapter` interface and unit-tested, but is **not tested on a live testnet**. All default settlements run through `SimulatedSettlementAdapter` and are labeled `SIMULATED` in the UI.
 
 ## 2-Minute Demo Script
 
