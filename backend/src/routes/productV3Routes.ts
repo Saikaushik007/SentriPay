@@ -467,6 +467,87 @@ export function createProductV3Router(
     });
   });
 
+  // ─── Consolidated Single-Call Dashboard Summary ────────────────────────────
+  router.get('/api/dashboard-summary', async (req, res, next) => {
+    try {
+      const rangeParam = (req.query.range as string) || '24h';
+      const rangeMap: Record<string, number> = { '1h': 1, '24h': 24, '7d': 168 };
+      const hours = rangeMap[rangeParam] || 24;
+      const now = Date.now();
+      const since = new Date(now - hours * 3600_000);
+      const since24h = new Date(now - 24 * 3600_000);
+
+      const [txs, reviewQueueCount, agents, policy] = await Promise.all([
+        prisma.transaction.findMany({
+          where: { createdAt: { gte: since } },
+          orderBy: { createdAt: 'desc' },
+          take: 200,
+        }),
+        prisma.transaction.count({ where: { status: { in: ['FLAGGED', 'PENDING_REVIEW'] } } }),
+        prisma.agent.findMany({ orderBy: { createdAt: 'asc' } }),
+        prisma.policyConfig.findFirst(),
+      ]);
+
+      const approvedTxs = txs.filter(t => t.status === 'APPROVED');
+      const blockedTxs = txs.filter(t => t.status === 'BLOCKED');
+      const flaggedTxs = txs.filter(t => t.status === 'FLAGGED');
+      const total = txs.length;
+      const totalSpend = Math.round(approvedTxs.reduce((s, t) => s + t.amount, 0) * 100) / 100;
+      const approvalRate = total > 0 ? Math.round((approvedTxs.length / total) * 1000) / 10 : 0;
+
+      // Hourly / bucketed chart series
+      const buckets = new Map<string, { time: string; approved: number; blocked: number; flagged: number; approvedAmount: number; blockedAmount: number; flaggedAmount: number }>();
+      for (const t of [...txs].reverse()) {
+        const d = new Date(t.createdAt);
+        const key = `${String(d.getHours()).padStart(2, '0')}:00`;
+        const b = buckets.get(key) || { time: key, approved: 0, blocked: 0, flagged: 0, approvedAmount: 0, blockedAmount: 0, flaggedAmount: 0 };
+        if (t.status === 'APPROVED') { b.approved++; b.approvedAmount = Math.round((b.approvedAmount + t.amount) * 100) / 100; }
+        else if (t.status === 'BLOCKED') { b.blocked++; b.blockedAmount = Math.round((b.blockedAmount + t.amount) * 100) / 100; }
+        else { b.flagged++; b.flaggedAmount = Math.round((b.flaggedAmount + t.amount) * 100) / 100; }
+        buckets.set(key, b);
+      }
+
+      const spent24h = Math.round(
+        approvedTxs.filter(t => new Date(t.createdAt) >= since24h).reduce((s, t) => s + t.amount, 0) * 100
+      ) / 100;
+      const dailyBudget = policy?.dailyBudget ?? 2000;
+
+      const spendByAgent = new Map<string, { spend: number; txCount: number }>();
+      for (const t of txs) {
+        const cur = spendByAgent.get(t.agentId) || { spend: 0, txCount: 0 };
+        cur.txCount++;
+        if (t.status === 'APPROVED') cur.spend = Math.round((cur.spend + t.amount) * 100) / 100;
+        spendByAgent.set(t.agentId, cur);
+      }
+
+      return res.json({
+        range: rangeParam,
+        stats: {
+          total,
+          approved: approvedTxs.length,
+          blocked: blockedTxs.length,
+          flagged: flaggedTxs.length,
+          approvalRate,
+          totalSpend,
+        },
+        budget: {
+          spent: spent24h,
+          limit: dailyBudget,
+          remaining: Math.max(0, Math.round((dailyBudget - spent24h) * 100) / 100),
+          utilization: dailyBudget > 0 ? Math.round((spent24h / dailyBudget) * 1000) / 10 : 0,
+        },
+        chart: Array.from(buckets.values()),
+        agents: agents.map(a => ({
+          ...a,
+          spend24h: spendByAgent.get(a.id)?.spend || 0,
+          txCount: spendByAgent.get(a.id)?.txCount || 0,
+        })),
+        reviewQueueCount,
+        transactions: txs.slice(0, 50),
+      });
+    } catch (err) { next(err); }
+  });
+
   router.get('/api/openapi.json', (_req, res) => {
     res.json({
       openapi: '3.0.3',

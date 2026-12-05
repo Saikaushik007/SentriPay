@@ -1,16 +1,8 @@
-import { useEffect, useState, useMemo, useCallback } from 'react';
+import { useEffect, useState, useMemo, useCallback, lazy, Suspense } from 'react';
 import SocBands from '../components/SocBands';
 import { Link } from 'react-router-dom';
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-  ResponsiveContainer,
-} from 'recharts';
+
+const DashboardCharts = lazy(() => import('../components/DashboardCharts'));
 import {
   RefreshCw,
   ArrowRight,
@@ -268,38 +260,18 @@ export default function Dashboard() {
   const fetchAll = useCallback(async () => {
     setError(null);
     try {
-      const safeJson = async (url: string) => {
-        const r = await fetch(url);
-        if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
-        return r.json();
-      };
-      const [txRes, chartRes, budgetRes, statsRes, agentsRes, anomRes, reviewRes] = await Promise.allSettled([
-        safeJson(apiUrl(`/api/transactions?range=${timeRange}`)),
-        safeJson(apiUrl(`/api/transactions/chart?range=${timeRange}`)),
-        safeJson(apiUrl(`/api/transactions/budget?range=${timeRange}`)),
-        safeJson(apiUrl(`/api/transactions/stats?range=${timeRange}`)),
-        safeJson(apiUrl(`/api/agents?range=${timeRange}`)),
-        safeJson(apiUrl('/api/anomalies')),
-        safeJson(apiUrl('/api/review-queue')),
-      ]);
-      if (txRes.status === 'fulfilled' && Array.isArray(txRes.value)) setTransactions(txRes.value);
-      if (chartRes.status === 'fulfilled' && Array.isArray(chartRes.value)) setChartData(chartRes.value);
-      if (budgetRes.status === 'fulfilled' && budgetRes.value?.limit != null) setBudget(budgetRes.value);
-      if (statsRes.status === 'fulfilled') setStats(statsRes.value);
-      if (agentsRes.status === 'fulfilled' && Array.isArray(agentsRes.value)) setAgents(agentsRes.value);
-      if (anomRes.status === 'fulfilled' && Array.isArray(anomRes.value?.alerts)) setAnomalies(anomRes.value.alerts);
-      if (reviewRes.status === 'fulfilled' && Array.isArray(reviewRes.value)) setReviewQueueCount(reviewRes.value.length);
-
-      if (
-        txRes.status === 'rejected' &&
-        chartRes.status === 'rejected' &&
-        budgetRes.status === 'rejected' &&
-        statsRes.status === 'rejected'
-      ) {
-        setError('Unable to load dashboard data. Please check that the backend is running.');
-      }
+      const r = await fetch(apiUrl(`/api/dashboard-summary?range=${timeRange}`));
+      if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+      const summary = await r.json();
+      if (Array.isArray(summary.transactions)) setTransactions(summary.transactions);
+      if (Array.isArray(summary.chart)) setChartData(summary.chart);
+      if (summary.budget?.limit != null) setBudget(summary.budget);
+      if (summary.stats) setStats(summary.stats);
+      if (Array.isArray(summary.agents)) setAgents(summary.agents);
+      if (typeof summary.reviewQueueCount === 'number') setReviewQueueCount(summary.reviewQueueCount);
+      setAnomalies([]);
     } catch (e: any) {
-      setError(e?.message || 'Failed to load dashboard');
+      setError(e?.message || 'Unable to load dashboard data. Please check that the backend is running.');
     } finally {
       setLoading(false);
     }
@@ -572,58 +544,9 @@ export default function Dashboard() {
                 description="Switch to 24h or 7d, or run a scenario from Demo tools."
               />
             ) : (
-              <div className="h-60 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chartData} margin={{ top: 4, right: 8, left: -12, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
-                    <XAxis
-                      dataKey="time"
-                      tick={{ fontSize: 12, fill: '#64748B' }}
-                      axisLine={false}
-                      tickLine={false}
-                      interval="preserveStartEnd"
-                    />
-                    <YAxis
-                      tick={{ fontSize: 12, fill: '#64748B' }}
-                      axisLine={false}
-                      tickLine={false}
-                      allowDecimals={false}
-                      tickFormatter={v => (chartMode === 'amount' ? `$${v}` : `${v}`)}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        borderRadius: 10,
-                        border: '1px solid #E5E7EB',
-                        fontSize: 12,
-                      }}
-                      formatter={(val: any, name: any) => [
-                        chartMode === 'amount' ? formatCurrency(Number(val)) : `${val} tx`,
-                        name,
-                      ]}
-                    />
-                    <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
-                    <Bar
-                      dataKey={chartMode === 'amount' ? 'approvedAmount' : 'approved'}
-                      name="Approved"
-                      stackId="a"
-                      fill="#10B981"
-                    />
-                    <Bar
-                      dataKey={chartMode === 'amount' ? 'blockedAmount' : 'blocked'}
-                      name="Blocked"
-                      stackId="a"
-                      fill="#F43F5E"
-                    />
-                    <Bar
-                      dataKey={chartMode === 'amount' ? 'flaggedAmount' : 'flagged'}
-                      name="Flagged"
-                      stackId="a"
-                      fill="#F59E0B"
-                      radius={[3, 3, 0, 0]}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+              <Suspense fallback={<Skeleton className="h-60 w-full" />}>
+                <DashboardCharts chartData={chartData} chartMode={chartMode} />
+              </Suspense>
             )}
           </Card>
         </ErrorBoundary>
