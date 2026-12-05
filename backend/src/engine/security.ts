@@ -87,3 +87,10 @@ export function validateProductionSecrets(env: NodeJS.ProcessEnv = process.env):
   }
   return { ok: true, missing: [] };
 }
+
+export function isDemoModeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.NODE_ENV === 'production') {
+    return env.DEMO_MODE === 'true';
+  }
+  return env.DEMO_MODE !== 'false';
+}

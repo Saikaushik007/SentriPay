@@ -71,7 +71,7 @@ import { runRedTeamSuite } from './engine/redTeam';
 import { computeAgentBaseline, computeVelocityWindows } from './engine/riskScoringV2';
 import { DEFAULT_PLAYBOOKS } from './engine/playbooks';
 import { createSettlementAdapter } from './engine/settlement';
-import { securityHeaders, createRateLimiter, decisionLatencyTracker, validateProductionSecrets } from './engine/security';
+import { securityHeaders, createRateLimiter, decisionLatencyTracker, validateProductionSecrets, isDemoModeEnabled } from './engine/security';
 import { hashToken } from './engine/auth';
 import { createRoleGuard } from './engine/rbac';
 import { createProductV3Router } from './routes/productV3Routes';
@@ -1860,7 +1860,10 @@ app.post('/api/simulate-policy-impact', async (req, res, next) => {
 });
 
 // ─── Demo Reset ───────────────────────────────────────────────────────────────
-app.post('/api/reset-demo', async (req, res) => {
+app.post('/api/reset-demo', requireRole('Admin'), async (req, res) => {
+  if (!isDemoModeEnabled()) {
+    return res.status(403).json({ error: 'Demo reset is disabled in production unless DEMO_MODE=true' });
+  }
   invalidateAllEngineCaches();
   try {
     // 1. Wipe existing data

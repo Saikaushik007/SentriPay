@@ -8,11 +8,23 @@ services:
     startCommand: npm start
     healthCheckPath: /health
     envVars:
+      - key: NODE_ENV
+        value: production
       - key: DATABASE_URL
         sync: false
       - key: FRONTEND_URL
         sync: false
-      - key: NODE_ENV
-        value: production
+      - key: SESSION_SECRET
+        sync: false
+      - key: SIGNING_SECRET
+        sync: false
+      - key: ENFORCE_AUTH
+        sync: false
+      - key: DEMO_MODE
+        sync: false
       - key: REQUIRE_API_KEY
-        value: "false"
+        sync: false
+      - key: SETTLEMENT_MODE
+        sync: false
+      - key: SETTLEMENT_RPC_URL
+        sync: false
