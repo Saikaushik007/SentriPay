@@ -19,7 +19,10 @@ import {
   FlaskConical,
   RotateCcw,
   Play,
+  Moon,
+  Sun,
 } from 'lucide-react';
+import { useAppTheme } from '../context/ThemeContext';
 import { apiUrl, socket } from '../lib/api';
 import { useTimeRange, type TimeRange } from '../context/TimeRangeContext';
 import { Button } from './ui/primitives';
@@ -82,6 +85,14 @@ export default function Layout({ children, onOpenPalette }: LayoutProps) {
   const location = useLocation();
   const toast = useToast();
   const { timeRange, setTimeRange } = useTimeRange();
+  const { mode, explicitMode, toggleMode } = useAppTheme();
+
+  // Default to Night look on /red-team and /posture unless user explicitly chose Light
+  const isNightDefaultRoute = location.pathname === '/red-team' || location.pathname === '/posture';
+  const effectiveMode = explicitMode || (isNightDefaultRoute ? 'night' : mode);
+  useEffect(() => {
+    document.documentElement.dataset.theme = effectiveMode;
+  }, [effectiveMode]);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [demoOpen, setDemoOpen] = useState(false);
@@ -316,6 +327,18 @@ export default function Layout({ children, onOpenPalette }: LayoutProps) {
                 </button>
               ))}
             </div>
+
+            {/* Light / Night theme toggle */}
+            <button
+              aria-label="Toggle Night theme"
+              title={effectiveMode === 'night' ? 'Switch to Light theme' : 'Switch to Night theme'}
+              data-testid="theme-toggle"
+              onClick={toggleMode}
+              className="h-9 px-2.5 rounded-[8px] border border-[#E5E7EB] bg-white flex items-center gap-1.5 text-xs font-medium text-[#64748B] hover:text-[#0F172A] cursor-pointer"
+            >
+              {effectiveMode === 'night' ? <Sun className="w-3.5 h-3.5 text-[#FBBF24]" /> : <Moon className="w-3.5 h-3.5 text-[#4F46E5]" />}
+              <span className="hidden sm:inline">{effectiveMode === 'night' ? 'Light' : 'Night'}</span>
+            </button>
 
             {/* Notifications bell */}
             <div className="relative">

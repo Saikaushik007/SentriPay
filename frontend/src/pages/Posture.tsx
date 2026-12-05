@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { ShieldCheck, CheckCircle2, AlertTriangle, RotateCcw, Lock, Zap, RefreshCw } from 'lucide-react';
 import { apiUrl } from '../lib/api';
 import { useToast } from '../context/ToastContext';
+import PerimeterStatusConsole from '../components/PerimeterStatusConsole';
+import { AgentNodeNetwork } from '../components/CyberIllustrations';
 
 interface PostureData {
   coverageScore: number;
@@ -122,13 +124,18 @@ export default function Posture() {
             </p>
           </div>
         </div>
-        <button
-          onClick={loadAll}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
-        >
-          <RefreshCw className="w-3.5 h-3.5" /> Refresh
-        </button>
+        <div className="flex items-center gap-3">
+          <AgentNodeNetwork className="w-24 h-16 hidden sm:block" />
+          <button
+            onClick={loadAll}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Refresh
+          </button>
+        </div>
       </div>
+
+      <PerimeterStatusConsole />
 
       {/* Posture Summary */}
       {posture && (

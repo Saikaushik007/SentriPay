@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Activity, AlertTriangle, ArrowRight, CheckCircle2, Clock, ShieldAlert, Maximize2, X, Gauge, CheckSquare } from 'lucide-react';
 import { apiUrl } from '../lib/api';
 import { useTimeRange } from '../context/TimeRangeContext';
+import PerimeterStatusConsole from './PerimeterStatusConsole';
 
 interface SocData {
   range: string;
@@ -114,6 +115,8 @@ export default function SocBands() {
 
   return (
     <div className="space-y-4 mb-6">
+      <PerimeterStatusConsole />
+
       {/* Band 1: System Trust + p95 Latency + Presentation Mode */}
       <div className="bg-white border border-slate-200 rounded-[12px] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-4 flex-wrap">

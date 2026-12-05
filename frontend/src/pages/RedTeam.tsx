@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, Fragment } from 'react';
 import { FlaskConical, ShieldCheck, ShieldAlert, RefreshCw, Clock, Info } from 'lucide-react';
 import { apiUrl } from '../lib/api';
 import { useToast } from '../context/ToastContext';
+import { RadarSweep } from '../components/CyberIllustrations';
 
 interface AttackResult {
   attackId: string;
@@ -140,9 +141,7 @@ export default function RedTeam() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="flex items-center gap-3 flex-1 min-w-0">
-          <div className="p-2.5 rounded-[10px] bg-[#4F46E5]/15 border border-[#4F46E5]/30 shrink-0">
-            <FlaskConical className="w-5 h-5 text-[#4F46E5]" />
-          </div>
+          <RadarSweep active={running} className="w-12 h-12 shrink-0" />
           <div>
             <h1 className="text-xl font-bold text-[#0F172A]">Red Team &amp; Attack Coverage</h1>
             <p className="text-sm text-slate-500">
