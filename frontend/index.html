@@ -15,6 +15,18 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('sentripay_color_mode');
+          var p = window.location.pathname;
+          var nightDefault = (p === '/' || p === '/red-team' || p === '/posture');
+          var mode = (saved === 'night' || saved === 'light') ? saved : (nightDefault ? 'night' : 'light');
+          document.documentElement.dataset.theme = mode;
+          document.documentElement.style.backgroundColor = mode === 'night' ? '#060B1E' : '#F6F7FB';
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -115,35 +115,35 @@ export default function AgentDetail() {
   return (
     <div style={{ padding: '16px', maxWidth: 1200, margin: '0 auto', width: '100%', boxSizing: 'border-box', minWidth: 0, overflowX: 'hidden' }}>
       {/* Back */}
-      <button onClick={() => navigate('/agents')} style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 24, background: 'none', border: 'none', cursor: 'pointer', color: '#71717A', fontSize: 14, fontWeight: 600 }}>
+      <button onClick={() => navigate('/agents')} style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 24, background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', fontSize: 14, fontWeight: 600 }}>
         <ArrowLeft size={16} /> Back to Agents
       </button>
 
       {/* Header */}
-      <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} style={{ background: 'linear-gradient(135deg,#F5F3FF,#EFF6FF)', border: '1px solid #DDD6FE', borderRadius: 24, padding: 28, marginBottom: 24, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16 }}>
+      <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 24, padding: 28, marginBottom: 24, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16 }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
-            <div style={{ width: 44, height: 44, borderRadius: 14, background: '#7C3AED', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><ShieldCheck size={22} /></div>
+            <div style={{ width: 44, height: 44, borderRadius: 14, background: '#4F46E5', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><ShieldCheck size={22} /></div>
             <div>
-              <h1 style={{ fontFamily: 'Outfit, sans-serif', fontWeight: 800, fontSize: 22, margin: 0 }}>{data.name}</h1>
-              <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#71717A', marginTop: 2 }}>{data.id}</div>
+              <h1 style={{ fontWeight: 800, fontSize: 22, margin: 0, color: 'var(--text-primary)' }}>{data.name}</h1>
+              <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>{data.id}</div>
             </div>
             <StatusBadge status={data.status} />
           </div>
-          <p style={{ color: '#52525B', fontSize: 14, margin: 0 }}>{data.description}</p>
+          <p style={{ color: 'var(--text-secondary)', fontSize: 14, margin: 0 }}>{data.description}</p>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           {/* Budget editor */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 0, border: '1px solid #DDD6FE', borderRadius: 10, overflow: 'hidden', background: 'white' }}>
-              <span style={{ padding: '0 8px', color: '#7C3AED', fontSize: 14, fontWeight: 700 }}>$</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 0, border: '1px solid var(--border)', borderRadius: 10, overflow: 'hidden', background: 'var(--canvas)' }}>
+              <span style={{ padding: '0 8px', color: 'var(--brand-from)', fontSize: 14, fontWeight: 700 }}>$</span>
               <input value={budgetInput} onChange={e => setBudgetInput(e.target.value)} type="number" min={0}
                 style={{ border: 'none', width: 80, padding: '8px 4px', fontSize: 13, fontFamily: 'monospace', outline: 'none' }} />
-              <button onClick={saveBudget} style={{ padding: '8px 12px', background: '#7C3AED', color: 'white', border: 'none', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Set Budget</button>
+              <button onClick={saveBudget} style={{ padding: '8px 12px', background: '#4F46E5', color: 'white', border: 'none', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Set Budget</button>
             </div>
-            {budgetMsg && <span style={{ fontSize: 12, color: budgetMsg.startsWith('✓') ? '#059669' : '#E11D48', fontWeight: 600 }}>{budgetMsg}</span>}
+            {budgetMsg && <span style={{ fontSize: 12, color: budgetMsg.startsWith('✓') ? 'var(--status-approved)' : 'var(--status-blocked)', fontWeight: 600 }}>{budgetMsg}</span>}
           </div>
-          <button onClick={togglePause} disabled={pausing} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 20px', borderRadius: 12, border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: 13, background: data.status === 'ACTIVE' ? '#FFF1F2' : '#ECFDF5', color: data.status === 'ACTIVE' ? '#E11D48' : '#059669' }}>
+          <button onClick={togglePause} disabled={pausing} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 20px', borderRadius: 12, border: '1px solid var(--border)', cursor: 'pointer', fontWeight: 700, fontSize: 13, background: 'var(--surface)', color: data.status === 'ACTIVE' ? 'var(--status-blocked)' : 'var(--status-approved)' }}>
             {data.status === 'ACTIVE' ? <><Pause size={15} /> Pause Agent</> : <><Play size={15} /> Resume Agent</>}
           </button>
         </div>
@@ -152,29 +152,29 @@ export default function AgentDetail() {
       {/* Stats Row */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 16, marginBottom: 24 }}>
         {[
-          { label: '24h Spend', value: `$${data.stats24h.spend24h.toFixed(2)}`, color: spendColor, icon: <DollarSign size={16} /> },
-          { label: 'Approved', value: data.stats24h.approved, color: '#059669', icon: <CheckCircle2 size={16} /> },
-          { label: 'Blocked', value: data.stats24h.blocked, color: '#E11D48', icon: <ShieldAlert size={16} /> },
-          { label: 'Flagged', value: data.stats24h.flagged, color: '#D97706', icon: <AlertTriangle size={16} /> },
-          { label: 'Approval Rate', value: `${data.stats24h.approvalRate}%`, color: '#4F46E5', icon: <Activity size={16} /> },
+          { label: '24h Spend', value: `$${data.stats24h.spend24h.toFixed(2)}`, color: 'var(--brand-from)', icon: <DollarSign size={16} /> },
+          { label: 'Approved', value: data.stats24h.approved, color: 'var(--status-approved)', icon: <CheckCircle2 size={16} /> },
+          { label: 'Blocked', value: data.stats24h.blocked, color: 'var(--status-blocked)', icon: <ShieldAlert size={16} /> },
+          { label: 'Flagged', value: data.stats24h.flagged, color: 'var(--status-flagged)', icon: <AlertTriangle size={16} /> },
+          { label: 'Approval Rate', value: `${data.stats24h.approvalRate}%`, color: 'var(--accent-cyan)', icon: <Activity size={16} /> },
         ].map(s => (
           <motion.div key={s.label} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-            style={{ background: 'white', border: `1px solid ${s.color}22`, borderRadius: 16, padding: '16px 18px', boxShadow: `0 4px 16px -6px ${s.color}22` }}>
+            style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 16, padding: '16px 18px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: s.color, fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 6 }}>
               {s.icon}{s.label}
             </div>
-            <div style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 22, fontWeight: 800, color: '#18181B' }}>{s.value}</div>
+            <div style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 22, fontWeight: 800, color: 'var(--text-primary)' }}>{s.value}</div>
           </motion.div>
         ))}
       </div>
 
       {/* Budget bar */}
-      <div style={{ background: 'white', border: '1px solid #E4E4E7', borderRadius: 20, padding: 20, marginBottom: 24 }}>
+      <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, padding: 20, marginBottom: 24 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, fontWeight: 600, marginBottom: 10 }}>
-          <span style={{ color: '#52525B' }}>Daily Budget Usage</span>
-          <span style={{ fontFamily: 'monospace', color: spendColor }}>{spendPct.toFixed(1)}% of ${data.dailyBudget.toLocaleString()}</span>
+          <span style={{ color: 'var(--text-secondary)' }}>Daily Budget Usage</span>
+          <span style={{ fontFamily: 'monospace', color: 'var(--text-primary)' }}>{spendPct.toFixed(1)}% of ${data.dailyBudget.toLocaleString()}</span>
         </div>
-        <div style={{ height: 12, background: '#F4F4F5', borderRadius: 6, overflow: 'hidden' }}>
+        <div style={{ height: 12, background: 'var(--canvas)', borderRadius: 6, overflow: 'hidden' }}>
           <motion.div initial={{ width: 0 }} animate={{ width: `${spendPct}%` }} transition={{ duration: 1 }}
             style={{ height: '100%', background: `linear-gradient(90deg,${spendColor}99,${spendColor})`, borderRadius: 6 }} />
         </div>
@@ -187,12 +187,12 @@ export default function AgentDetail() {
 
       {/* Behavioral Baseline & Velocity */}
       {(data as any).baseline && (data as any).velocity && (
-        <div style={{ background: 'white', border: '1px solid #E4E4E7', borderRadius: 20, padding: 20, marginBottom: 24 }}>
+        <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, padding: 20, marginBottom: 24 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
-            <h3 style={{ fontFamily: 'Outfit, sans-serif', fontWeight: 700, fontSize: 15, margin: 0 }}>
+            <h3 style={{ fontWeight: 700, fontSize: 15, margin: 0, color: 'var(--text-primary)' }}>
               Behavioral Baseline &amp; Velocity (30d)
             </h3>
-            <span style={{ fontSize: 12, fontFamily: 'monospace', color: '#71717A' }}>
+            <span style={{ fontSize: 12, fontFamily: 'monospace', color: 'var(--text-secondary)' }}>
               Median: ${(data as any).baseline.medianAmount} · P90: ${(data as any).baseline.p90Amount} · {(data as any).baseline.sampleSize} txs
             </span>
           </div>
@@ -203,10 +203,10 @@ export default function AgentDetail() {
               { label: '24h Window', w: (data as any).velocity.w24h },
               { label: '7d Window', w: (data as any).velocity.w7d },
             ].map(item => (
-              <div key={item.label} style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 12, padding: 12 }}>
-                <div style={{ fontSize: 11, color: '#64748B', fontWeight: 600 }}>{item.label}</div>
-                <div style={{ fontSize: 18, fontWeight: 700, color: '#0F172A', marginTop: 4 }}>${item.w.spend}</div>
-                <div style={{ fontSize: 11, color: '#64748B', fontFamily: 'monospace' }}>{item.w.count} tx(s)</div>
+              <div key={item.label} style={{ background: 'var(--canvas)', border: '1px solid var(--border)', borderRadius: 12, padding: 12 }}>
+                <div style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>{item.label}</div>
+                <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)', marginTop: 4 }}>${item.w.spend}</div>
+                <div style={{ fontSize: 11, color: 'var(--text-secondary)', fontFamily: 'monospace' }}>{item.w.count} tx(s)</div>
               </div>
             ))}
           </div>
@@ -216,40 +216,40 @@ export default function AgentDetail() {
       {/* Grid: Spend chart + Rule hits */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 20, marginBottom: 24 }}>
         {/* 24h spend chart */}
-        <div style={{ background: 'white', border: '1px solid #E4E4E7', borderRadius: 20, padding: 20, minWidth: 0 }}>
-          <h3 style={{ fontFamily: 'Outfit, sans-serif', fontWeight: 700, fontSize: 15, marginBottom: 16 }}>24h Spend by Hour</h3>
+        <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, padding: 20, minWidth: 0 }}>
+          <h3 style={{ fontWeight: 700, fontSize: 15, marginBottom: 16, color: 'var(--text-primary)' }}>24h Spend by Hour</h3>
           <div style={{ width: '100%', minWidth: 0 }}>
           <ResponsiveContainer width="100%" height={200}>
             <BarChart data={spendChart} margin={{ left: -20, right: 0, top: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F4F4F5" />
-              <XAxis dataKey="hour" tick={{ fontSize: 9, fontFamily: 'monospace', fill: '#A1A1AA' }} tickLine={false} axisLine={false} interval={3} />
-              <YAxis tick={{ fontSize: 9, fontFamily: 'monospace', fill: '#A1A1AA' }} tickLine={false} axisLine={false} tickFormatter={v => `$${v}`} />
-              <Tooltip contentStyle={{ borderRadius: 10, fontSize: 12, fontFamily: 'monospace' }} formatter={(v: any) => [`$${v}`, 'Spend']} />
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+              <XAxis dataKey="hour" tick={{ fontSize: 9, fontFamily: 'monospace', fill: 'var(--text-secondary)' }} tickLine={false} axisLine={false} interval={3} />
+              <YAxis tick={{ fontSize: 9, fontFamily: 'monospace', fill: 'var(--text-secondary)' }} tickLine={false} axisLine={false} tickFormatter={v => `$${v}`} />
+              <Tooltip contentStyle={{ borderRadius: 10, fontSize: 12, fontFamily: 'monospace', background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text-primary)' }} formatter={(v: any) => [`$${v}`, 'Spend']} />
               {(data as any).baseline?.medianAmount > 0 && (
-                <ReferenceLine y={(data as any).baseline.medianAmount} stroke="#059669" strokeDasharray="4 4" label={{ value: 'Median', position: 'insideTopRight', fontSize: 9, fill: '#059669' }} />
+                <ReferenceLine y={(data as any).baseline.medianAmount} stroke="#34D399" strokeDasharray="4 4" label={{ value: 'Median', position: 'insideTopRight', fontSize: 9, fill: '#34D399' }} />
               )}
               {(data as any).baseline?.p90Amount > 0 && (
-                <ReferenceLine y={(data as any).baseline.p90Amount} stroke="#F59E0B" strokeDasharray="3 3" label={{ value: 'P90', position: 'insideTopRight', fontSize: 9, fill: '#D97706' }} />
+                <ReferenceLine y={(data as any).baseline.p90Amount} stroke="#FBBF24" strokeDasharray="3 3" label={{ value: 'P90', position: 'insideTopRight', fontSize: 9, fill: '#FBBF24' }} />
               )}
-              <Bar dataKey="spend" fill="#7C3AED" radius={[4, 4, 0, 0]} opacity={0.85} />
+              <Bar dataKey="spend" fill="#8B5CF6" radius={[4, 4, 0, 0]} opacity={0.9} />
             </BarChart>
           </ResponsiveContainer>
           </div>
         </div>
         {/* Rule hits */}
-        <div style={{ background: 'white', border: '1px solid #E4E4E7', borderRadius: 20, padding: 20 }}>
-          <h3 style={{ fontFamily: 'Outfit, sans-serif', fontWeight: 700, fontSize: 15, marginBottom: 16 }}>Top Block Reasons (24h)</h3>
+        <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, padding: 20 }}>
+          <h3 style={{ fontWeight: 700, fontSize: 15, marginBottom: 16, color: 'var(--text-primary)' }}>Top Block Reasons (24h)</h3>
           {data.ruleHits.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '32px 0', color: '#A1A1AA', fontSize: 13 }}>No blocks or flags — clean record ✓</div>
+            <div style={{ textAlign: 'center', padding: '32px 0', color: 'var(--text-secondary)', fontSize: 13 }}>No blocks or flags — clean record ✓</div>
           ) : data.ruleHits.slice(0, 6).map((h, i) => {
             const max = data.ruleHits[0].count;
             return (
               <div key={h.reason} style={{ marginBottom: 12 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
-                  <span style={{ color: '#52525B', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '75%' }}>{h.reason.slice(0, 50)}</span>
-                  <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#E11D48' }}>{h.count}</span>
+                  <span style={{ color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '75%' }}>{h.reason.slice(0, 50)}</span>
+                  <span style={{ fontFamily: 'monospace', fontWeight: 700, color: 'var(--status-blocked)' }}>{h.count}</span>
                 </div>
-                <div style={{ height: 8, background: '#FFF1F2', borderRadius: 4, overflow: 'hidden' }}>
+                <div style={{ height: 8, background: 'var(--canvas)', borderRadius: 4, overflow: 'hidden' }}>
                   <motion.div initial={{ width: 0 }} animate={{ width: `${(h.count / max) * 100}%` }} transition={{ duration: .6, delay: i * .07 }}
                     style={{ height: '100%', background: 'linear-gradient(90deg,#F43F5E,#F472B6)', borderRadius: 4 }} />
                 </div>
@@ -260,32 +260,30 @@ export default function AgentDetail() {
       </div>
 
       {/* Transaction history */}
-      <div style={{ background: 'white', border: '1px solid #E4E4E7', borderRadius: 20, overflow: 'hidden' }}>
-        <div style={{ padding: '16px 20px', borderBottom: '1px solid #F4F4F5', fontFamily: 'Outfit, sans-serif', fontWeight: 700, fontSize: 16 }}>
+      <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, overflow: 'hidden' }}>
+        <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', fontWeight: 700, fontSize: 16, color: 'var(--text-primary)' }}>
           Transaction History (last 100)
         </div>
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
-              <tr style={{ background: '#FAFAFA' }}>
+              <tr style={{ background: 'var(--canvas)' }}>
                 {['Time', 'Merchant', 'Amount', 'Status', 'Risk', 'Reason'].map(h => (
-                  <th key={h} style={{ padding: '10px 14px', textAlign: 'left', fontSize: 11, fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: '#71717A' }}>{h}</th>
+                  <th key={h} style={{ padding: '10px 14px', textAlign: 'left', fontSize: 11, fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {data.transactions.slice(0, 50).map(tx => (
-                <tr key={tx.id} style={{ borderBottom: '1px solid #F9FAFB', transition: 'background .15s' }}
-                  onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = '#FAFAFA'; }}
-                  onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = 'transparent'; }}>
-                  <td style={{ padding: '10px 14px', fontSize: 12, fontFamily: 'monospace', color: '#71717A', whiteSpace: 'nowrap' }}>{new Date(tx.createdAt).toLocaleTimeString()}</td>
+                <tr key={tx.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                  <td style={{ padding: '10px 14px', fontSize: 12, fontFamily: 'monospace', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{new Date(tx.createdAt).toLocaleTimeString()}</td>
                   <td style={{ padding: '10px 14px', fontSize: 13, fontWeight: 600, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    <Link to={`/merchants/${encodeURIComponent(tx.merchant)}`} style={{ color: '#4F46E5', textDecoration: 'none' }}>{tx.merchant}</Link>
+                    <Link to={`/merchants/${encodeURIComponent(tx.merchant)}`} style={{ color: 'var(--accent-cyan)', textDecoration: 'none' }}>{tx.merchant}</Link>
                   </td>
-                  <td style={{ padding: '10px 14px', fontSize: 13, fontFamily: 'monospace', fontWeight: 700, color: '#18181B' }}>${tx.amount.toFixed(2)}</td>
+                  <td style={{ padding: '10px 14px', fontSize: 13, fontFamily: 'monospace', fontWeight: 700, color: 'var(--text-primary)' }}>${tx.amount.toFixed(2)}</td>
                   <td style={{ padding: '10px 14px' }}><TxStatusBadge status={tx.status} /></td>
-                  <td style={{ padding: '10px 14px', fontSize: 12, fontFamily: 'monospace', color: (tx.riskScore ?? 0) > 70 ? '#E11D48' : '#71717A' }}>{tx.riskScore ?? '—'}</td>
-                  <td style={{ padding: '10px 14px', fontSize: 11, color: '#71717A', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tx.reason}</td>
+                  <td style={{ padding: '10px 14px', fontSize: 12, fontFamily: 'monospace', color: (tx.riskScore ?? 0) > 70 ? 'var(--status-blocked)' : 'var(--text-secondary)' }}>{tx.riskScore ?? '—'}</td>
+                  <td style={{ padding: '10px 14px', fontSize: 11, color: 'var(--text-secondary)', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tx.reason}</td>
                 </tr>
               ))}
             </tbody>

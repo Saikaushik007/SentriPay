@@ -64,11 +64,10 @@ export default function MoneyFlowMap({ onSelectTx }: Props) {
   return (
     <div
       style={{
-        background: 'linear-gradient(135deg, #FFFFFF 0%, #F8FAFC 100%)',
+        background: 'var(--surface)',
         borderRadius: 24,
         padding: 24,
-        border: '1px solid #E2E8F0',
-        boxShadow: '0 8px 32px -12px rgba(15, 23, 42, 0.08)',
+        border: '1px solid var(--border)',
         marginBottom: 24
       }}
     >
@@ -91,10 +90,10 @@ export default function MoneyFlowMap({ onSelectTx }: Props) {
             <Activity size={18} />
           </div>
           <div>
-            <h3 style={{ fontFamily: 'Outfit, sans-serif', fontWeight: 800, fontSize: 17, margin: 0, color: '#0F172A' }}>
+            <h3 style={{ fontWeight: 800, fontSize: 17, margin: 0, color: 'var(--text-primary)' }}>
               Live Money-Flow Map
             </h3>
-            <p style={{ fontSize: 12, color: '#64748B', margin: '2px 0 0' }}>
+            <p style={{ fontSize: 12, color: 'var(--text-secondary)', margin: '2px 0 0' }}>
               Real agent-to-merchant interceptor stream with state animation
             </p>
           </div>
@@ -111,10 +110,10 @@ export default function MoneyFlowMap({ onSelectTx }: Props) {
       {/* Main Visual Topology Diagram */}
       <div
         style={{
-          background: 'radial-gradient(ellipse at center, #F8FAFC 0%, #EEF2F6 100%)',
+          background: 'var(--canvas)',
           borderRadius: 20,
           padding: '28px 24px',
-          border: '1px solid #E2E8F0',
+          border: '1px solid var(--border)',
           position: 'relative',
           overflow: 'hidden'
         }}

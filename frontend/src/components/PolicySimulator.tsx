@@ -113,15 +113,14 @@ export default function PolicySimulator() {
     <div 
       className="rounded-3xl overflow-hidden mb-12"
       style={{
-        background: 'linear-gradient(135deg, #FFFBEB 0%, #FFFFFF 100%)',
-        border: '1px solid #FDE68A',
-        boxShadow: '0 12px 32px -18px rgba(245, 158, 11, 0.25)'
+        background: 'var(--surface)',
+        border: '1px solid var(--border)',
       }}
     >
       {/* Header Strip */}
       <div 
         className="p-6 border-b flex items-center justify-between flex-wrap gap-4"
-        style={{ borderColor: '#FEF3C7', background: '#FFFDF7' }}
+        style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
       >
         <div className="flex items-center gap-3">
           <div 
